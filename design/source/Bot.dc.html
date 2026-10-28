@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>CRM Велибери — Telegram-бот</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#0F1410;background:#F4F5F2}
+a{color:#1F7A2E;text-decoration:none}a:hover{color:#165C22}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 56rem; background: #F4F5F2">
+  <nav aria-label="Разделы" style="flex: 1 1 240px; max-width: 100%; box-sizing: border-box; background: #0C0E0C; padding: 28px 16px; display: flex; flex-direction: column; gap: 4px">
+    <div style="padding: 0 10px 28px">
+      <img src="logo.png" alt="Велибери" style="width: 156px; height: auto; display: block">
+    </div>
+    <a href="Main.dc.html" style="display: flex; align-items: center; gap: 12px; padding: 11px 12px; border-radius: 12px; color: #C3CBC3; font-size: 14px">
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="3" width="7" height="7" rx="1.5"></rect><rect x="3" y="14" width="7" height="7" rx="1.5"></rect><rect x="14" y="14" width="7" height="7" rx="1.5"></rect></svg>Обзор</a>
+    <a href="Clients.dc.html" style="display: flex; align-items: center; gap: 12px; padding: 11px 12px; border-radius: 12px; color: #C3CBC3; font-size: 14px">
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"></circle><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"></path><circle cx="17.5" cy="9" r="2.5"></circle><path d="M17 14.5c2.3.2 3.9 1.8 4.5 4.5"></path></svg>Клиенты</a>
+    <a href="Contract.dc.html" style="display: flex; align-items: center; gap: 12px; padding: 11px 12px; border-radius: 12px; color: #C3CBC3; font-size: 14px">
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path><path d="M14 3v5h5"></path><path d="M9 13h6M9 17h4"></path></svg>Договоры</a>
+    <a href="Bike.dc.html" style="display: flex; align-items: center; gap: 12px; padding: 11px 12px; border-radius: 12px; color: #C3CBC3; font-size: 14px">
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18.5" cy="17.5" r="3.5"></circle><circle cx="5.5" cy="17.5" r="3.5"></circle><circle cx="15" cy="5" r="1"></circle><path d="M12 17.5V14l-3-3 4-3 2 3h2"></path></svg>Велосипеды и GPS</a>
+    <a href="Payments.dc.html" style="display: flex; align-items: center; gap: 12px; padding: 11px 12px; border-radius: 12px; color: #C3CBC3; font-size: 14px">
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="14" rx="2.5"></rect><path d="M2.5 10h19M6.5 15h4"></path></svg>Оплаты</a>
+    <a href="Bot.dc.html" style="display: flex; align-items: center; gap: 12px; padding: 11px 12px; border-radius: 12px; background: #5CC85A; color: #0C0E0C; font-weight: 700; font-size: 14px">
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 3.5L2.5 10.8l7 2.7 2.7 7 9.3-17z"></path><path d="M9.5 13.5l12-10"></path></svg>Telegram-бот</a>
+    <div style="margin-top: auto; padding: 16px 10px 0; display: flex; align-items: center; gap: 10px; border-top: 1px solid #222622">
+      <div style="width: 34px; height: 34px; border-radius: 50%; background: #1E241E; color: #5CC85A; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px">А</div>
+      <div style="display: flex; flex-direction: column"><span style="color: #FFFFFF; font-size: 13px; font-weight: 600">Администратор</span><span style="color: #8E978E; font-size: 12px">Склад · Ак. Волгина, 21</span></div>
+    </div>
+  </nav>
+
+  <main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 32px 32px 40px; display: flex; flex-direction: column; gap: 24px">
+    <div style="display: flex; flex-direction: column; gap: 6px">
+      <h1 style="margin: 0; font-size: 34px; font-weight: 800; letter-spacing: -1px">Telegram-бот</h1>
+      <span style="font-size: 15px; color: #5E665F">Сам напоминает курьерам об оплате. Вам больше не нужно звонить должникам</span>
+    </div>
+
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px">
+      <div style="background: #FFFFFF; border: 1px solid #E8EAE6; border-radius: 18px; padding: 20px; display: flex; flex-direction: column; gap: 8px">
+        <span style="font-size: 13px; color: #5E665F">Напоминаний за неделю</span>
+        <span style="font-size: 30px; font-weight: 800; letter-spacing: -1px">126</span>
+      </div>
+      <div style="background: #FFFFFF; border: 1px solid #E8EAE6; border-radius: 18px; padding: 20px; display: flex; flex-direction: column; gap: 8px">
+        <span style="font-size: 13px; color: #5E665F">Оплатили после напоминания</span>
+        <span style="font-size: 30px; font-weight: 800; letter-spacing: -1px; color: #1F7A2E">83%</span>
+      </div>
+      <div style="background: #FFFFFF; border: 1px solid #E8EAE6; border-radius: 18px; padding: 20px; display: flex; flex-direction: column; gap: 8px">
+        <span style="font-size: 13px; color: #5E665F">Курьеров подключено к боту</span>
+        <span style="font-size: 30px; font-weight: 800; letter-spacing: -1px">47 из 50</span>
+      </div>
+    </div>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start">
+      <section aria-label="Настройки напоминаний" style="flex: 1 1 360px; min-width: 0; background: #FFFFFF; border: 1px solid #E8EAE6; border-radius: 20px; padding: 24px; display: flex; flex-direction: column; gap: 4px">
+        <h2 style="margin: 0 0 12px; font-size: 17px; font-weight: 700">Когда писать курьеру</h2>
+        <sc-for list="{{rules}}" as="r" hint-placeholder-count="4">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 0; border-top: 1px solid #F0F1EE">
+            <div style="display: flex; flex-direction: column; gap: 3px; min-width: 0">
+              <span style="font-size: 15px; font-weight: 600">{{r.title}}</span>
+              <span style="font-size: 13px; color: #5E665F">{{r.hint}}</span>
+            </div>
+            <button type="button" role="switch" aria-checked="{{r.on}}" aria-label="{{r.title}}" onClick="{{r.toggle}}" style="flex: 0 0 auto; width: 52px; height: 32px; border-radius: 999px; border: none; padding: 3px; background: {{r.track}}; display: flex; justify-content: {{r.align}}">
+              <span style="width: 26px; height: 26px; border-radius: 50%; background: #FFFFFF; box-shadow: 0 1px 3px rgba(0,0,0,.25)"></span>
+            </button>
+          </div>
+        </sc-for>
+        <div style="margin-top: 12px; padding: 14px 16px; border-radius: 14px; background: #F4F5F2; font-size: 13px; color: #3B423C; line-height: 1.5">
+          Курьер подключается к боту один раз — по QR-коду в договоре. Дальше бот знает его велосипед, тариф и дату оплаты из CRM.
+        </div>
+      </section>
+
+      <section aria-label="Как это видит курьер" style="flex: 0 1 380px; min-width: 300px; display: flex; flex-direction: column; align-items: center; gap: 12px">
+        <span style="font-size: 13px; color: #5E665F; font-weight: 600">Так это видит курьер</span>
+        <div style="width: 100%; max-width: 360px; border-radius: 40px; background: #0C0E0C; padding: 12px; box-shadow: 0 30px 60px rgba(12,14,12,.25)">
+          <div style="border-radius: 30px; overflow: hidden; background: #DCE8D2">
+            <div style="background: #FFFFFF; padding: 14px 16px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid #E8EAE6">
+              <div style="width: 38px; height: 38px; border-radius: 50%; background: #0C0E0C; display: flex; align-items: center; justify-content: center; overflow: hidden">
+                <img src="logo.png" alt="" style="width: 34px; height: auto">
+              </div>
+              <div style="display: flex; flex-direction: column"><span style="font-size: 14px; font-weight: 700">Велибери · оплаты</span><span style="font-size: 12px; color: #5E665F">бот</span></div>
+            </div>
+            <div style="padding: 16px 14px 18px; display: flex; flex-direction: column; gap: 10px; min-height: 430px">
+              <span style="align-self: center; font-size: 11px; color: #3B423C; background: rgba(255,255,255,.7); padding: 3px 10px; border-radius: 999px">25 октября</span>
+              <div style="align-self: flex-start; max-width: 86%; background: #FFFFFF; border-radius: 16px 16px 16px 4px; padding: 10px 12px; font-size: 14px; line-height: 1.45; box-shadow: 0 1px 1px rgba(0,0,0,.06)">
+                Привет, Алишер! 👋<br>Завтра, <b>26 октября</b>, оплата аренды <b>VB-031</b> — <b>4 000 ₽</b> за неделю.
+                <div style="font-size: 11px; color: #8E978E; text-align: right; margin-top: 4px">10:00</div>
+              </div>
+              <div style="align-self: flex-start; width: 86%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px">
+                <span style="text-align: center; font-size: 13px; font-weight: 600; color: #1F7A2E; background: rgba(255,255,255,.85); border-radius: 10px; padding: 9px 4px">Оплатить</span>
+                <span style="text-align: center; font-size: 13px; font-weight: 600; color: #1F7A2E; background: rgba(255,255,255,.85); border-radius: 10px; padding: 9px 4px">Уже оплатил</span>
+              </div>
+              <sc-if value="{{lateOn}}" hint-placeholder-val="{{true}}">
+                <span style="align-self: center; font-size: 11px; color: #3B423C; background: rgba(255,255,255,.7); padding: 3px 10px; border-radius: 999px; margin-top: 6px">27 октября</span>
+                <div style="align-self: flex-start; max-width: 86%; background: #FFFFFF; border-radius: 16px 16px 16px 4px; padding: 10px 12px; font-size: 14px; line-height: 1.45; box-shadow: 0 1px 1px rgba(0,0,0,.06)">
+                  Алишер, оплата за <b>VB-031</b> просрочена на 1 день. Долг — <b>4 000 ₽</b>. Оплати сегодня, чтобы не начислялись пени.
+                  <div style="font-size: 11px; color: #8E978E; text-align: right; margin-top: 4px">10:00</div>
+                </div>
+              </sc-if>
+              <div style="align-self: flex-end; max-width: 70%; background: #D7F7C8; border-radius: 16px 16px 4px 16px; padding: 10px 12px; font-size: 14px; box-shadow: 0 1px 1px rgba(0,0,0,.06)">
+                Оплатил ✅
+                <div style="font-size: 11px; color: #5E8E52; text-align: right; margin-top: 4px">12:41</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { before: true, day: true, late: true, admin: false };
+  }
+  renderVals() {
+    const s = this.state;
+    const mk = (key, title, hint) => ({
+      title, hint, on: s[key] ? 'true' : 'false',
+      track: s[key] ? '#2FA24A' : '#C9CFC8',
+      align: s[key] ? 'flex-end' : 'flex-start',
+      toggle: () => this.setState({ [key]: !s[key] })
+    });
+    return {
+      lateOn: s.late,
+      rules: [
+        mk('before', 'За день до оплаты', 'Напоминание с суммой и кнопкой «Оплатить»'),
+        mk('day', 'В день оплаты', 'Утром, в 10:00'),
+        mk('late', 'При просрочке', 'Каждый день, пока долг не закрыт'),
+        mk('admin', 'Сообщать администратору', 'Если долг больше 3 дней')
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

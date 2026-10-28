@@ -1,0 +1,71 @@
+import Link from "next/link";
+import type { Metadata } from "next";
+import { Download, Plus } from "lucide-react";
+import { db } from "@/lib/db";
+import { fmtDate } from "@/lib/dates";
+import { rub } from "@/lib/money";
+import { RowLink } from "@/components/RowLink";
+
+export const metadata: Metadata = { title: "Договоры" };
+
+export default async function ContractsPage({ searchParams }: { searchParams: Promise<{ f?: string }> }) {
+  const { f } = await searchParams;
+  const filter = f === "closed" ? "CLOSED" : f === "all" ? undefined : "ACTIVE";
+  const [contracts, activeCount, closedCount] = await Promise.all([
+    db.contract.findMany({
+      where: filter ? { status: filter } : undefined,
+      include: { client: true, bike: true, tariff: true },
+      orderBy: { number: "desc" },
+    }),
+    db.contract.count({ where: { status: "ACTIVE" } }),
+    db.contract.count({ where: { status: "CLOSED" } }),
+  ]);
+  const tab = (id: string | undefined, label: string) => {
+    const current = (f ?? "active") === (id ?? "active");
+    return <Link href={id ? `/contracts?f=${id}` : "/contracts"} aria-current={current ? "true" : undefined}>{label}</Link>;
+  };
+
+  return (
+    <main className="main">
+      <div className="page-head">
+        <div className="titles">
+          <h1 className="h1">Договоры</h1>
+          <span className="sub">Договор формируется при выдаче велосипеда и скачивается в DOCX</span>
+        </div>
+        <Link href="/contracts/new" className="btn btn-dark">
+          <Plus size={16} strokeWidth={2.6} color="#5CC85A" aria-hidden /> Выдать велосипед
+        </Link>
+      </div>
+      <nav className="segmented" aria-label="Фильтр" style={{ alignSelf: "flex-start" }}>
+        {tab(undefined, `Действуют · ${activeCount}`)}
+        {tab("closed", `Закрыты · ${closedCount}`)}
+        {tab("all", `Все · ${activeCount + closedCount}`)}
+      </nav>
+      <div className="card table-wrap">
+        <table className="table" style={{ minWidth: 760 }}>
+          <thead>
+            <tr><th>Номер</th><th>Клиент</th><th>Велосипед</th><th>Тариф</th><th>Период</th><th>Статус</th><th><span className="sr-only">Файл</span></th></tr>
+          </thead>
+          <tbody>
+            {contracts.map((c) => (
+              <RowLink key={c.id} href={`/clients/${c.clientId}`}>
+                <td style={{ fontWeight: 700 }}>№ {c.number}</td>
+                <td style={{ fontWeight: 600 }}>{c.client.fullName}</td>
+                <td><Link href={`/bikes/${c.bike.code}`} className="bike-tag">{c.bike.code}</Link></td>
+                <td className="soft">{c.tariff.name} · {rub(c.price)}</td>
+                <td className="soft">с {fmtDate(c.startAt)}{c.closedAt ? ` по ${fmtDate(c.closedAt)}` : ""}</td>
+                <td><span className={`status ${c.status === "ACTIVE" ? "ok" : "grey"}`}>{c.status === "ACTIVE" ? "Действует" : "Закрыт"}</span></td>
+                <td style={{ textAlign: "right" }}>
+                  <a href={`/api/contracts/${c.id}/docx`} className="link" style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+                    <Download size={14} aria-hidden /> DOCX
+                  </a>
+                </td>
+              </RowLink>
+            ))}
+          </tbody>
+        </table>
+        {!contracts.length && <div className="empty">Договоров нет</div>}
+      </div>
+    </main>
+  );
+}

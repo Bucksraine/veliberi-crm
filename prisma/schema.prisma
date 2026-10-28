@@ -1,0 +1,180 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// Суммы — целые рубли. Даты — UTC; «день» считается по Москве (UTC+3), см. src/lib/dates.ts.
+
+model User {
+  id           Int      @id @default(autoincrement())
+  login        String   @unique
+  name         String
+  passwordHash String
+  createdAt    DateTime @default(now())
+}
+
+model Client {
+  id             Int        @id @default(autoincrement())
+  fullName       String
+  passport       String
+  phone          String
+  // @username курьера (без @, в нижнем регистре) — вносится заранее, при выдаче.
+  // Если курьер запустит бота сам, без QR, бот найдёт его по этому имени.
+  telegramUsername String?  @unique
+  // Telegram: заполняется, когда курьер запустил бота (по QR/ссылке или по username).
+  telegramChatId String?    @unique
+  botLinkCode    String     @unique
+  botLinkedAt    DateTime?
+  note           String     @default("")
+  createdAt      DateTime   @default(now())
+  contracts      Contract[]
+  botMessages    BotMessage[]
+}
+
+model Tariff {
+  id         Int        @id @default(autoincrement())
+  code       String     @unique // day | week | month
+  name       String // «Неделя»
+  price      Int
+  periodDays Int
+  unitText   String // «в неделю» — для текста договора
+  sortOrder  Int        @default(0)
+  active     Boolean    @default(true)
+  contracts  Contract[]
+}
+
+model Bike {
+  id           Int        @id @default(autoincrement())
+  code         String     @unique // VB-031
+  status       String     @default("STOCK") // STOCK | RENTED | SERVICE
+  model        String     @default("Электровелосипед")
+  lat          Float
+  lng          Float
+  battery      Int        @default(100)
+  mileageToday Float      @default(0)
+  gpsUpdatedAt DateTime   @default(now())
+  createdAt    DateTime   @default(now())
+  contracts    Contract[]
+  gpsPoints    GpsPoint[]
+  events       BikeEvent[]
+}
+
+model Contract {
+  id        Int       @id @default(autoincrement())
+  number    Int       @unique
+  clientId  Int
+  bikeId    Int
+  tariffId  Int
+  price     Int // цена периода на момент заключения
+  periodDays Int
+  startAt   DateTime
+  closedAt  DateTime?
+  status    String    @default("ACTIVE") // ACTIVE | CLOSED
+  createdAt DateTime  @default(now())
+  client    Client    @relation(fields: [clientId], references: [id])
+  bike      Bike      @relation(fields: [bikeId], references: [id])
+  tariff    Tariff    @relation(fields: [tariffId], references: [id])
+  charges   Charge[]
+  payments  Payment[]
+
+  @@index([status])
+  @@index([clientId])
+  @@index([bikeId])
+}
+
+// Начисление за период аренды. Долг = начисления с прошедшим сроком, где paid < amount.
+model Charge {
+  id          Int          @id @default(autoincrement())
+  contractId  Int
+  periodStart DateTime
+  periodEnd   DateTime
+  dueAt       DateTime // день оплаты (полночь МСК, в UTC)
+  amount      Int
+  paid        Int          @default(0)
+  paidAt      DateTime? // когда закрыто полностью
+  // Курьер нажал «Уже оплатил» в боте — ждёт подтверждения администратора.
+  claimedAt   DateTime?
+  // Событие «Срок оплаты прошёл» уже записано в историю велосипеда.
+  overdueLoggedAt DateTime?
+  createdAt   DateTime     @default(now())
+  contract    Contract     @relation(fields: [contractId], references: [id])
+  payments    Payment[]
+  botMessages BotMessage[]
+
+  @@unique([contractId, periodStart])
+  @@index([dueAt])
+}
+
+model Payment {
+  id         Int      @id @default(autoincrement())
+  contractId Int
+  chargeId   Int?
+  amount     Int
+  method     String   @default("cash") // cash | card | transfer
+  paidAt     DateTime @default(now())
+  createdBy  String   @default("")
+  contract   Contract @relation(fields: [contractId], references: [id])
+  charge     Charge?  @relation(fields: [chargeId], references: [id])
+
+  @@index([paidAt])
+}
+
+model GpsPoint {
+  id         Int      @id @default(autoincrement())
+  bikeId     Int
+  lat        Float
+  lng        Float
+  recordedAt DateTime @default(now())
+  bike       Bike     @relation(fields: [bikeId], references: [id], onDelete: Cascade)
+
+  @@index([bikeId, recordedAt])
+}
+
+model BikeEvent {
+  id        Int      @id @default(autoincrement())
+  bikeId    Int
+  kind      String // issued | returned | payment | overdue | reminder | note
+  text      String
+  createdAt DateTime @default(now())
+  bike      Bike     @relation(fields: [bikeId], references: [id], onDelete: Cascade)
+
+  @@index([bikeId, createdAt])
+}
+
+model BotSettings {
+  id             Int     @id @default(1)
+  remindBefore   Boolean @default(true)
+  remindOnDay    Boolean @default(true)
+  remindOverdue  Boolean @default(true)
+  notifyAdmin    Boolean @default(false)
+  sendHour       Int     @default(10)
+  adminDebtDays  Int     @default(3)
+  payInstructions String @default("Перевод по СБП на номер +7 900 000-00-00 (Велибери). В комментарии укажите номер велосипеда.")
+}
+
+model BotMessage {
+  id        Int      @id @default(autoincrement())
+  clientId  Int?
+  chargeId  Int?
+  kind      String // before | due | overdue | manual | admin | reply | incoming
+  direction String   @default("out") // out | in
+  text      String
+  // SENT — ушло в Telegram, SIMULATED — бот без токена/курьер не подключён, FAILED — ошибка
+  status    String   @default("SENT")
+  error     String?
+  createdAt DateTime @default(now())
+  client    Client?  @relation(fields: [clientId], references: [id])
+  charge    Charge?  @relation(fields: [chargeId], references: [id])
+
+  @@index([createdAt])
+  @@index([chargeId, kind])
+}
+
+model Setting {
+  key   String @id
+  value String
+}

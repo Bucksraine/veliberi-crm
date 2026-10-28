@@ -1,0 +1,93 @@
+import Link from "next/link";
+import type { Metadata } from "next";
+import { Suspense } from "react";
+import { db } from "@/lib/db";
+import { debtors } from "@/lib/billing";
+import { agoText } from "@/lib/dates";
+import { rub } from "@/lib/money";
+import { GPS_PROVIDER } from "@/lib/gps";
+import { RowLink } from "@/components/RowLink";
+import { SearchInput } from "@/components/SearchInput";
+import { AddBike } from "./AddBike";
+
+export const metadata: Metadata = { title: "Велосипеды и GPS" };
+
+type Filter = "all" | "rent" | "stock" | "debt";
+
+export default async function BikesPage({ searchParams }: { searchParams: Promise<{ f?: string; q?: string }> }) {
+  const sp = await searchParams;
+  const filter: Filter = (["rent", "stock", "debt"] as const).find((f) => f === sp.f) ?? "all";
+  const q = (sp.q ?? "").trim().toLowerCase();
+  const now = new Date();
+  const [bikes, debts] = await Promise.all([
+    db.bike.findMany({ include: { contracts: { where: { status: "ACTIVE" }, include: { client: true } } }, orderBy: { code: "asc" } }),
+    debtors(now),
+  ]);
+  const debtByBike = new Map(debts.map((d) => [d.bikeCode, d]));
+  const rows = bikes
+    .map((b) => ({ ...b, client: b.contracts[0]?.client, debt: debtByBike.get(b.code) }))
+    .filter((b) => (filter === "rent" ? b.status === "RENTED" : filter === "stock" ? b.status !== "RENTED" : filter === "debt" ? !!b.debt : true))
+    .filter((b) => !q || b.code.toLowerCase().includes(q) || b.client?.fullName.toLowerCase().includes(q));
+
+  const counts = {
+    all: bikes.length,
+    rent: bikes.filter((b) => b.status === "RENTED").length,
+    stock: bikes.filter((b) => b.status !== "RENTED").length,
+    debt: debts.length,
+  };
+  const tab = (id: Filter, label: string) => (
+    <Link href={id === "all" ? "/bikes" : `/bikes?f=${id}`} aria-current={filter === id ? "true" : undefined} scroll={false}>{label} · {counts[id]}</Link>
+  );
+  const maxN = Math.max(0, ...bikes.map((b) => Number(b.code.replace(/\D/g, "")) || 0));
+
+  return (
+    <main className="main">
+      <div className="page-head">
+        <div className="titles">
+          <h1 className="h1">Велосипеды и GPS</h1>
+          <span className="sub">{GPS_PROVIDER.name}{GPS_PROVIDER.demo ? " · демо-данные" : ""} · координаты обновляются каждую минуту</span>
+        </div>
+        <AddBike suggested={`VB-${String(maxN + 1).padStart(3, "0")}`} />
+      </div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center" }}>
+        <Suspense><SearchInput placeholder="Номер велосипеда или арендатор" /></Suspense>
+        <nav className="segmented" aria-label="Фильтр">
+          {tab("all", "Все")}
+          {tab("rent", "В аренде")}
+          {tab("stock", "На складе")}
+          {tab("debt", "С долгом")}
+        </nav>
+      </div>
+      <div className="card table-wrap">
+        <table className="table" style={{ minWidth: 760 }}>
+          <thead>
+            <tr><th>Велосипед</th><th>Статус</th><th>Арендатор</th><th>Заряд</th><th>Пробег сегодня</th><th>GPS</th></tr>
+          </thead>
+          <tbody>
+            {rows.map((b) => (
+              <RowLink key={b.id} href={`/bikes/${b.code}`}>
+                <td><span className="bike-tag">{b.code}</span></td>
+                <td>
+                  {b.debt ? (
+                    <span className="status debt">Долг {rub(b.debt.sum)}</span>
+                  ) : b.status === "RENTED" ? (
+                    <span className="status ok">В аренде</span>
+                  ) : b.status === "SERVICE" ? (
+                    <span className="status soon">В ремонте</span>
+                  ) : (
+                    <span className="status grey">На складе</span>
+                  )}
+                </td>
+                <td style={{ fontWeight: 600 }}>{b.client ? <Link href={`/clients/${b.client.id}`} style={{ color: "inherit" }}>{b.client.fullName}</Link> : <span className="muted">—</span>}</td>
+                <td className="soft" style={{ color: b.battery < 20 ? "var(--red-700)" : undefined }}>{b.battery}%</td>
+                <td className="soft">{b.status === "RENTED" ? `${Math.round(b.mileageToday)} км` : "—"}</td>
+                <td className="soft">{b.status === "RENTED" ? agoText(b.gpsUpdatedAt, now) : "на складе"}</td>
+              </RowLink>
+            ))}
+          </tbody>
+        </table>
+        {!rows.length && <div className="empty">Ничего не нашли</div>}
+      </div>
+    </main>
+  );
+}
