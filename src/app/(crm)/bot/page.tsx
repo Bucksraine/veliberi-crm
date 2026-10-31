@@ -5,7 +5,6 @@ import { addDays, fmtDayMonthLong, fmtDayMonth, fmtTime, startOfDay } from "@/li
 import { botStats } from "@/lib/stats";
 import { getBotSettings } from "@/lib/bot/reminders";
 import { beforeText, overdueText } from "@/lib/bot/messages";
-import { botEnabled } from "@/lib/bot/send";
 import { companySettings } from "@/lib/settings";
 import { BotRules } from "./BotRules";
 import { SettingsForms } from "./SettingsForms";
@@ -23,7 +22,7 @@ function Rich({ html }: { html: string }) {
 const KIND: Record<string, string> = { before: "За день", due: "В день оплаты", overdue: "Просрочка", manual: "Вручную", admin: "Администратору", incoming: "От курьера", reply: "Как оплатить" };
 const STATUS: Record<string, { text: string; tone: string }> = {
   SENT: { text: "доставлено", tone: "ok" },
-  SIMULATED: { text: "симуляция", tone: "grey" },
+  SIMULATED: { text: "демо", tone: "grey" },
   FAILED: { text: "ошибка", tone: "debt" },
 };
 
@@ -47,8 +46,6 @@ export default async function BotPage() {
         .then((c) => (c ? { name: c.client.fullName, bike: c.bike.code, amount: c.price } : { name: "Алишер Каримов", bike: "VB-031", amount: 4000 }));
   const d0 = startOfDay(now);
   const due = addDays(d0, 1);
-  const enabled = botEnabled();
-  const username = process.env.TELEGRAM_BOT_USERNAME || "velibery_pay_bot";
 
   return (
     <main className="main" style={{ gap: 24 }}>
@@ -81,16 +78,8 @@ export default async function BotPage() {
             <SbpCard link={sbp.link} hasImage={sbp.hasImage} nspk={!!sbp.link && isNspkLink(sbp.link)} />
           </section>
 
-          <section aria-label="Подключение" className="card pad-lg" style={{ display: "flex", flexDirection: "column", gap: 12, boxShadow: "none" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center" }}>
-              <h2 className="h2">Подключение</h2>
-              <span className={`status ${enabled ? "ok" : "soon"}`}>{enabled ? `@${username} работает` : "режим симуляции"}</span>
-            </div>
-            <span className="muted" style={{ fontSize: 13, lineHeight: 1.5 }}>
-              {enabled
-                ? "Сообщения уходят курьерам в Telegram. Ответы и нажатия «Уже оплатил» появляются в журнале и колокольчике."
-                : "Токен бота не задан: напоминания формируются по расписанию и пишутся в журнал, но в Telegram не уходят. Чтобы включить — создайте бота у @BotFather и пропишите TELEGRAM_BOT_TOKEN в .env."}
-            </span>
+          <section aria-label="Реквизиты" className="card pad-lg" style={{ display: "flex", flexDirection: "column", gap: 12, boxShadow: "none" }}>
+            <h2 className="h2">Реквизиты</h2>
             <SettingsForms payInstructions={settings.payInstructions} requisites={company.requisites} city={company.city} />
           </section>
         </div>

@@ -75,7 +75,7 @@ export default async function ClientPage({ params }: Params) {
         <div style={{ flex: "2 1 320px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16 }}>
           <section className="card pad facts" aria-label="Данные клиента">
             <div className="f"><span>Телефон</span><b><a href={`tel:${client.phone.replace(/[^\d+]/g, "")}`} style={{ color: "inherit" }}>{client.phone}</a></b></div>
-            <div className="f"><span>Паспорт</span><b title="Полностью — в договоре">{maskPassport(client.passport)}</b></div>
+            <div className="f"><span>Паспорт</span><b>{maskPassport(client.passport)}</b></div>
             <div className="f"><span>Велосипед</span><b>{active ? <Link href={`/bikes/${active.bike.code}`}>{active.bike.code}</Link> : "—"}</b></div>
             <div className="f"><span>Тариф</span><b>{active ? `${active.tariff.name} · ${rub(active.price)}` : "—"}</b></div>
             <div className="f"><span>Telegram</span><b>{client.telegramUsername ? <a href={`https://t.me/${client.telegramUsername}`} target="_blank" rel="noreferrer" style={{ color: "inherit" }}>@{client.telegramUsername}</a> : "—"}</b></div>
@@ -91,13 +91,6 @@ export default async function ClientPage({ params }: Params) {
                 {client.telegramChatId ? "подключён" : client.telegramUsername ? "ждёт запуска" : "не подключён"}
               </span>
             </div>
-            <span className="muted" style={{ fontSize: 13, lineHeight: 1.5 }}>
-              {client.telegramChatId
-                ? `Подключён ${client.botLinkedAt ? fmtDate(client.botLinkedAt) : ""}. Бот напоминает об оплате автоматически.`
-                : client.telegramUsername
-                  ? `Telegram @${client.telegramUsername} записан. Как только курьер нажмёт «Запустить» у бота (по QR или сам найдёт его), бот привяжется автоматически. Первым написать курьеру Telegram не даёт.`
-                  : "Курьер подключается по QR-коду в договоре или по ссылке — её можно отправить в любой мессенджер. Укажите его @username, чтобы бот узнал его и без QR."}
-            </span>
             <BotLink clientId={client.id} link={botLink(client.botLinkCode)} linked={!!client.telegramChatId} />
           </section>
         </div>

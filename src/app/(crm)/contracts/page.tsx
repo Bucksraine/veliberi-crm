@@ -30,7 +30,6 @@ export default async function ContractsPage({ searchParams }: { searchParams: Pr
       <div className="page-head">
         <div className="titles">
           <h1 className="h1">Договоры</h1>
-          <span className="sub">Договор формируется при выдаче велосипеда и скачивается в DOCX</span>
         </div>
         <Link href="/contracts/new" className="btn btn-dark">
           <Plus size={16} strokeWidth={2.6} color="#5CC85A" aria-hidden /> Выдать велосипед

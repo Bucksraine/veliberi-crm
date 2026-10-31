@@ -33,17 +33,12 @@ export function SbpCard({ link, hasImage, nspk }: { link: string | null; hasImag
         <div
           style={{ width: 132, height: 132, borderRadius: 14, border: "1px dashed var(--border-input)", background: "var(--bg)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", flex: "0 0 auto" }}
         >
-          {hasImage ? (
+          {hasImage && (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={`/api/sbp-qr?v=${v}`} alt="QR для оплаты по СБП" style={{ width: "100%", height: "100%", objectFit: "contain", background: "#fff" }} />
-          ) : (
-            <span className="muted small" style={{ textAlign: "center", padding: 10 }}>QR не загружен</span>
           )}
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 10, flex: "1 1 220px", minWidth: 0 }}>
-          <span className="muted" style={{ fontSize: 13, lineHeight: 1.5 }}>
-            Загрузите картинку QR СБП — бот покажет её курьеру и добавит кнопку «Оплатить по СБП», которая сразу открывает банк на телефоне.
-          </span>
           <input ref={file} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <button type="button" className="btn btn-dark" style={{ minHeight: 40 }} onClick={() => file.current?.click()} disabled={pending}>

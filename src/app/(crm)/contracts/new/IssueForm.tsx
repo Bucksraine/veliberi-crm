@@ -138,7 +138,7 @@ export function IssueForm({ bikes, tariffs, clients, nextNumber, today, company,
           {field("passport", "Паспорт", passport, setPassport, "text", "45 12 345678")}
           {field("phone", "Телефон", phone, setPhone, "tel", "+7 900 000-00-00")}
         </div>
-        {field("telegramUsername", "Telegram курьера", tg, setTg, "text", "@username — для напоминаний от бота")}
+        {field("telegramUsername", "Telegram курьера", tg, setTg, "text", "@username")}
         <div className="grid-2">
           <div className="field">
             <label htmlFor="bike">Велосипед</label>

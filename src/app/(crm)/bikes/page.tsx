@@ -45,7 +45,7 @@ export default async function BikesPage({ searchParams }: { searchParams: Promis
       <div className="page-head">
         <div className="titles">
           <h1 className="h1">Велосипеды и GPS</h1>
-          <span className="sub">{GPS_PROVIDER.name}{GPS_PROVIDER.demo ? " · демо-данные" : ""} · координаты обновляются каждую минуту</span>
+          <span className="sub">{GPS_PROVIDER.name}{GPS_PROVIDER.demo ? " · демо-данные" : ""}</span>
         </div>
         <AddBike suggested={`VB-${String(maxN + 1).padStart(3, "0")}`} />
       </div>

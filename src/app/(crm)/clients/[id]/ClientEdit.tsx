@@ -59,7 +59,7 @@ export function ClientEdit({ client }: { client: Client }) {
             </div>
             <div className="field">
               <label htmlFor="e-note">Заметка</label>
-              <textarea id="e-note" className="textarea" value={v.note} onChange={set("note")} placeholder="Например: работает в Яндекс Еде, удобно звонить после 18:00" />
+              <textarea id="e-note" className="textarea" value={v.note} onChange={set("note")} />
             </div>
             {error && !Object.keys(errors).length && <div className="alert error">{error}</div>}
             <div className="modal-actions">

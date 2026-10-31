@@ -36,7 +36,6 @@ export function AddBike({ suggested }: { suggested: string }) {
               <input id="bike-code" className="input" value={code} onChange={(e) => setCode(e.target.value)} autoFocus aria-invalid={!!error} />
               {error && <span className="field-error">{error}</span>}
             </div>
-            <span className="muted" style={{ fontSize: 13 }}>Велосипед появится на складе. GPS-трекер привязывается по номеру.</span>
             <div className="modal-actions">
               <button type="button" className="btn btn-light" onClick={() => setOpen(false)}>Отмена</button>
               <button className="btn btn-dark" disabled={pending}>{pending ? "Добавляем…" : "Добавить"}</button>

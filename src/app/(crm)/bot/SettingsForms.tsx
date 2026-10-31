@@ -22,7 +22,7 @@ export function SettingsForms({ payInstructions, requisites, city }: { payInstru
   return (
     <form onSubmit={save} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
       <div className="field">
-        <label htmlFor="pay">Как оплатить — текст под QR (или вместо него, если QR не загружен)</label>
+        <label htmlFor="pay">Как оплатить</label>
         <textarea id="pay" className="textarea" value={pay} onChange={(e) => setPay(e.target.value)} />
       </div>
       <div className="field">
