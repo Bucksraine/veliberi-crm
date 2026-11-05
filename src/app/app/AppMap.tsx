@@ -8,11 +8,11 @@ export type AppMarker = {
   lat: number;
   lng: number;
   label: string;
-  kind: "point" | "bike" | "bike-debt" | "bike-locked";
+  kind: "point" | "point-soon" | "bike" | "bike-debt" | "bike-locked";
   href?: string;
 };
 
-const COLOR = { point: "#5CC85A", bike: "#5CC85A", "bike-debt": "#FFB547", "bike-locked": "#FF5A47" };
+const COLOR = { point: "#5CC85A", "point-soon": "#6F786F", bike: "#5CC85A", "bike-debt": "#FFB547", "bike-locked": "#FF5A47" };
 // lucide «bike» и «map-pin» — как в CRM
 const BIKE = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/></svg>';
 const LOCK = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
@@ -43,7 +43,7 @@ export function AppMap({ markers, tall, fitAll = true, className = "" }: { marke
           className: "",
           iconSize: [0, 0],
           html: `<div class="m-pin" style="transform:translate(-50%,-100%)"><div class="b"><span class="i" style="background:${COLOR[mk.kind]}">${
-            mk.kind === "point" ? PIN : mk.kind === "bike-locked" ? LOCK : BIKE
+            mk.kind === "point" || mk.kind === "point-soon" ? PIN : mk.kind === "bike-locked" ? LOCK : BIKE
           }</span>${esc(mk.label)}</div><span class="t"></span></div>`,
         });
         const marker = L.marker([mk.lat, mk.lng], { icon }).addTo(m);

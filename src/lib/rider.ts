@@ -3,6 +3,7 @@ import { DomainError } from "./billing";
 import { distanceKm } from "./geo";
 import { isStationary, sendGuardCommand } from "./gps";
 import { sendToAdmin, sendToClient } from "./bot/send";
+import { isDemo } from "./demo";
 
 // Функции курьера в приложении: охрана байка, поломка, запись на возврат, запас хода.
 
@@ -30,7 +31,8 @@ export async function setGuard(clientId: number, on: boolean, now = new Date()) 
   const bike = c.bike;
   if (on) {
     if (bike.locked) throw new DomainError("Байк заблокирован за долг — сначала оплатите");
-    if (!(await isStationary(bike.id, now))) throw new DomainError("Остановитесь — охрана включается на стоящем байке");
+    // В демо координаты «гуляют» сами — проверка неподвижности работает только с настоящим трекером.
+    if (!isDemo() && !(await isStationary(bike.id, now))) throw new DomainError("Остановитесь — охрана включается на стоящем байке");
     if (!(await sendGuardCommand(bike.code, true))) throw new DomainError("Трекер не ответил. Попробуйте ещё раз");
     await db.bike.update({ where: { id: bike.id }, data: { guard: true, guardLat: bike.lat, guardLng: bike.lng, guardAlarmAt: null } });
     await db.bikeEvent.create({ data: { bikeId: bike.id, kind: "note", text: "Курьер поставил байк на охрану", createdAt: now } });

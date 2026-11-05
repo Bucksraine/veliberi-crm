@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
-import { ArrowLeft, Clock, MapPin, Navigation, Phone, Send, Wrench } from "lucide-react";
+import { ArrowLeft, Phone, Send, Wrench } from "lucide-react";
+import { PointList } from "../../PointList";
 import { db } from "@/lib/db";
 import { requireCourier } from "@/lib/courier";
 import { companySettings } from "@/lib/settings";
@@ -60,26 +61,7 @@ export default async function HelpPage() {
         </div>
 
         <h2 className="m-section-title">Точки</h2>
-        <div className="m-card tight">
-          {points.map((p) => (
-            <div key={p.id} className="m-item" style={{ alignItems: "flex-start" }}>
-              <span className="m-ico green"><MapPin size={20} aria-hidden /></span>
-              <span className="grow">
-                <b>{p.name.replace(/^Велибери ·\s*/, "")}</b>
-                <span>{p.address}</span>
-                <span style={{ display: "flex", alignItems: "center", gap: 6 }}><Clock size={13} aria-hidden /> {p.hours}</span>
-                <span style={{ display: "flex", gap: 8, marginTop: 10 }}>
-                  <a className="m-btn sm dark" href={tel(p.phone || company.hotline)} aria-disabled={!(p.phone || company.hotline)}>
-                    <Phone size={16} aria-hidden /> Позвонить
-                  </a>
-                  <a className="m-btn sm dark" href={`https://yandex.ru/maps/?rtext=~${p.lat},${p.lng}&rtt=auto`} target="_blank" rel="noreferrer">
-                    <Navigation size={16} aria-hidden /> Маршрут
-                  </a>
-                </span>
-              </span>
-            </div>
-          ))}
-        </div>
+        <PointList points={points} hotline={company.hotline} />
 
         <h2 className="m-section-title">Частые вопросы</h2>
         <div className="m-card tight m-faq">

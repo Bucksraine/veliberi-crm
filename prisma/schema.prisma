@@ -78,8 +78,11 @@ model RentalPoint {
   address   String
   lat       Float
   lng       Float
-  hours     String          @default("Ежедневно 9:00–21:00")
+  // Пусто — часы не показываем.
+  hours     String          @default("")
   phone     String          @default("")
+  // Точка ещё не работает: видна на карте с пометкой «Скоро открытие», байки не выдаются.
+  comingSoon Boolean        @default(false)
   active    Boolean         @default(true)
   sortOrder Int             @default(0)
   bikes     Bike[]

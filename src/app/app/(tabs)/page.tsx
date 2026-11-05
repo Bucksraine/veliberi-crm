@@ -8,7 +8,8 @@ import { BREAKDOWN_KINDS, rangeKm } from "@/lib/rider";
 import { agoText, daysText, fmtDayMonthLong } from "@/lib/dates";
 import { rub } from "@/lib/money";
 import { AppMap, type AppMarker } from "../AppMap";
-import { GuardButton } from "./GuardButton";
+import { RiderActions } from "./RiderActions";
+import { PointList, pointName } from "../PointList";
 
 const firstName = (n: string) => {
   const p = n.trim().split(/\s+/);
@@ -95,7 +96,7 @@ async function RiderHome({ me, acc }: { me: Me; acc: Acc }) {
 
           <div className="m-photo-stage">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img className="m-photo" src={bike.bikeModel?.image ?? "/bikes/moped.png"} alt={bike.bikeModel?.name ?? "Электробайк"} />
+            <img className="m-photo" src={bike.bikeModel?.image ?? "/bikes/moped.jpg"} alt={bike.bikeModel?.name ?? "Электробайк"} />
           </div>
 
           {bike.battery < 25 && (
@@ -105,17 +106,7 @@ async function RiderHome({ me, acc }: { me: Me; acc: Acc }) {
             </div>
           )}
 
-          <div className="m-actions" style={{ gridAutoFlow: "row", gridTemplateColumns: "repeat(3, minmax(0, 1fr))" }}>
-            <GuardButton on={bike.guard} disabled={bike.locked} />
-            <Link href="/app/breakdown" className={`m-action${ticket ? " warn" : ""}`}>
-              <Wrench size={26} aria-hidden />
-              {ticket ? "Ремонт" : "Поломка"}
-            </Link>
-            <Link href="/app/help" className="m-action">
-              <LifeBuoy size={26} aria-hidden />
-              Помощь
-            </Link>
-          </div>
+          <RiderActions guardOn={bike.guard} guardDisabled={bike.locked} ticketOpen={!!ticket} />
 
           {ticket && (
             <div className="m-card raised" style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
@@ -175,7 +166,12 @@ async function ExploreHome({ me }: { me: Me }) {
     companySettings(),
     db.tariff.findFirst({ where: { code: "week", active: true } }),
   ]);
-  const markers: AppMarker[] = points.map((p) => ({ lat: p.lat, lng: p.lng, label: p.name.replace(/^Велибери ·\s*/, ""), kind: "point" }));
+  const markers: AppMarker[] = points.map((p) => ({
+    lat: p.lat,
+    lng: p.lng,
+    label: p.comingSoon ? `${pointName(p.name)} · скоро` : pointName(p.name),
+    kind: p.comingSoon ? "point-soon" : "point",
+  }));
 
   return (
     <>
@@ -216,29 +212,7 @@ async function ExploreHome({ me }: { me: Me }) {
           </div>
 
           <h2 className="m-section-title">Точки выдачи</h2>
-          <div className="m-card tight">
-            {points.map((p) => (
-              <div key={p.id} className="m-item" style={{ alignItems: "flex-start" }}>
-                <span className="m-ico green"><MapPin size={20} aria-hidden /></span>
-                <span className="grow">
-                  <b>{p.name.replace(/^Велибери ·\s*/, "")}</b>
-                  <span>{p.address}</span>
-                  <span style={{ display: "flex", alignItems: "center", gap: 6 }}><Clock size={13} aria-hidden /> {p.hours}{p._count.bikes ? ` · свободно ${p._count.bikes}` : ""}</span>
-                  <span style={{ display: "flex", gap: 8, marginTop: 10 }}>
-                    <a className="m-btn sm" href={`https://yandex.ru/maps/?rtext=~${p.lat},${p.lng}&rtt=auto`} target="_blank" rel="noreferrer">
-                      <Navigation size={16} aria-hidden /> Маршрут
-                    </a>
-                    {(p.phone || company.hotline) && (
-                      <a className="m-btn sm dark" href={`tel:${(p.phone || company.hotline).replace(/[^\d+]/g, "")}`}>
-                        <Phone size={16} aria-hidden /> Позвонить
-                      </a>
-                    )}
-                  </span>
-                </span>
-              </div>
-            ))}
-            {!points.length && <div className="m-item"><span className="m-sub">Точки скоро появятся</span></div>}
-          </div>
+          <PointList points={points.map((p) => ({ ...p, free: p._count.bikes }))} hotline={company.hotline} showFree />
         </div>
       </div>
     </>

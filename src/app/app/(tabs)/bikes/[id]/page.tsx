@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import { ArrowLeft, Clock, MapPin, Navigation, Phone } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
+import { PointList } from "../../../PointList";
 import { db } from "@/lib/db";
 import { companySettings } from "@/lib/settings";
 import { periodWords } from "@/lib/billing-words";
@@ -74,31 +75,8 @@ export default async function BikeModelPage({ params }: Params) {
         </div>
 
         <h2 className="m-section-title">Где взять</h2>
-        <span className="m-sub" style={{ padding: "0 4px" }}>Без записи — приезжайте в часы работы с паспортом.</span>
-        <div className="m-card tight">
-          {points.map((p) => (
-            <div key={p.id} className="m-item" style={{ alignItems: "flex-start" }}>
-              <span className="m-ico green"><MapPin size={20} aria-hidden /></span>
-              <span className="grow">
-                <b>{p.name.replace(/^Велибери ·\s*/, "")}</b>
-                <span>{p.address}</span>
-                <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                  <Clock size={13} aria-hidden /> {p.hours}{p._count.bikes ? ` · свободно ${p._count.bikes}` : " · уточните наличие"}
-                </span>
-                <span style={{ display: "flex", gap: 8, marginTop: 10 }}>
-                  <a className="m-btn sm" href={`https://yandex.ru/maps/?rtext=~${p.lat},${p.lng}&rtt=auto`} target="_blank" rel="noreferrer">
-                    <Navigation size={16} aria-hidden /> Маршрут
-                  </a>
-                  {(p.phone || company.hotline) && (
-                    <a className="m-btn sm dark" href={`tel:${(p.phone || company.hotline).replace(/[^\d+]/g, "")}`}>
-                      <Phone size={16} aria-hidden /> Позвонить
-                    </a>
-                  )}
-                </span>
-              </span>
-            </div>
-          ))}
-        </div>
+        <span className="m-sub" style={{ padding: "0 4px" }}>Без записи — приезжайте с паспортом.</span>
+        <PointList points={points.map((p) => ({ ...p, free: p._count.bikes }))} hotline={company.hotline} showFree />
       </div>
     </>
   );

@@ -89,17 +89,18 @@ async function main() {
   };
   await db.botSettings.create({ data: { id: 1 } });
 
-  // Точки выдачи (демо: склад из макета и три точки у метро — настоящие адреса даст Велибери).
+  // Точки выдачи Велибери — только известные. Новые добавляются по мере открытия.
   const points = [
-    await db.rentalPoint.create({ data: { name: "Велибери · Склад", address: "ул. Академика Волгина, 21", lat: 55.6449, lng: 37.5176, sortOrder: 1 } }),
-    await db.rentalPoint.create({ data: { name: "Велибери · Тёплый Стан", address: "у м. Тёплый Стан", lat: 55.6189, lng: 37.5056, hours: "Ежедневно 10:00–20:00", sortOrder: 2 } }),
-    await db.rentalPoint.create({ data: { name: "Велибери · Профсоюзная", address: "у м. Профсоюзная", lat: 55.6777, lng: 37.5627, hours: "Ежедневно 10:00–20:00", sortOrder: 3 } }),
-    await db.rentalPoint.create({ data: { name: "Велибери · Юго-Западная", address: "у м. Юго-Западная", lat: 55.6634, lng: 37.483, hours: "Пн–Сб 10:00–19:00", sortOrder: 4 } }),
+    await db.rentalPoint.create({ data: { name: "Беляево", address: "ул. Академика Волгина, 21", lat: 55.6449, lng: 37.5176, sortOrder: 1 } }),
+    // Люблино и Марьина Роща — на карте у станций метро, адрес добавится в CRM.
+    await db.rentalPoint.create({ data: { name: "Люблино", address: "", lat: 55.6765, lng: 37.7617, sortOrder: 2 } }),
+    await db.rentalPoint.create({ data: { name: "Марьина Роща", address: "", lat: 55.7937, lng: 37.6163, comingSoon: true, sortOrder: 3 } }),
   ];
+  const openPoints = points.filter((p) => !p.comingSoon);
   // Модель (демо-характеристики — заменятся на настоящие). Фото — реальный байк парка.
   const models = {
     courier: await db.bikeModel.create({
-      data: { name: "Велибери Курьер", tagline: "Курьерский электробайк с корзиной и багажником", image: "/bikes/moped.png", speedKmh: 25, rangeKm: 70, battery: "48 В · 20 А·ч", motorW: 500, weightKg: 28, maxLoadKg: 150, sortOrder: 1 },
+      data: { name: "Велибери Go", tagline: "Курьерский электробайк с корзиной и багажником", image: "/bikes/moped.jpg", speedKmh: 25, rangeKm: 70, battery: "48 В · 20 А·ч", motorW: 500, weightKg: 28, maxLoadKg: 150, sortOrder: 1 },
     }),
   };
 
@@ -116,7 +117,7 @@ async function main() {
         lng: WAREHOUSE.lng,
         battery: 70 + Math.floor(rnd() * 30),
         bikeModelId: models.courier.id,
-        pointId: points[stockIdx >= 0 ? stockIdx % points.length : 0].id,
+        pointId: openPoints[stockIdx >= 0 ? stockIdx % openPoints.length : 0].id,
         createdAt: addDays(T, -90),
       },
     });
@@ -325,8 +326,6 @@ async function main() {
       { clientId: timur.id, token: "demo_seed_2", brand: "visa", last4: "4242", expMonth: 12, expYear: 2028 },
     ],
   });
-  // Горячая линия (демо-номер) — меняется в CRM на экране «Telegram-бот».
-  await db.setting.upsert({ where: { key: "company.hotline" }, update: {}, create: { key: "company.hotline", value: "+7 800 000-00-00" } });
   await db.client.updateMany({ where: { fullName: "Алишер Каримов" }, data: { telegramUsername: "alisher_k", whatsapp: "+7 901 318-12-40" } });
   // Должники с просрочкой от 3 дней — запуск заблокирован.
   await syncAllLocks(now);
