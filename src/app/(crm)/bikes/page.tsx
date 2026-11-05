@@ -69,7 +69,7 @@ export default async function BikesPage({ searchParams }: { searchParams: Promis
                 <td><span className="bike-tag">{b.code}</span></td>
                 <td>
                   {b.debt ? (
-                    <span className="status debt">Долг {rub(b.debt.sum)}</span>
+                    <span className="status debt">{b.locked ? "Заблокирован · " : "Долг "}{rub(b.debt.sum)}</span>
                   ) : b.status === "RENTED" ? (
                     <span className="status ok">В аренде</span>
                   ) : b.status === "SERVICE" ? (

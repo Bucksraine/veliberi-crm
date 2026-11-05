@@ -5,3 +5,6 @@ next-env.d.ts
 .env
 prisma/*.db
 prisma/*.db-journal
+
+# Скриншоты для показа — не в репозитории
+скрины-приложения/

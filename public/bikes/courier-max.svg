@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500">
+  <ellipse cx="420" cy="472" rx="330" ry="12" fill="#0F1410" opacity=".08"/>
+  <!-- задний багажник -->
+  <g stroke="#1A1E1B" stroke-width="8" stroke-linecap="round" fill="none">
+    <path d="M118 214h190M128 214v30M178 214v26M228 214v26M278 214v28"/>
+    <path d="M118 244h170"/>
+  </g>
+  <!-- термокороб -->
+  <rect x="100" y="104" width="196" height="106" rx="14" fill="#0F1410"/>
+  <rect x="100" y="168" width="196" height="12" fill="#2FA24A"/>
+  <path d="M126 132h64M126 150h40" stroke="#5CC85A" stroke-width="9" stroke-linecap="round"/>
+  <rect x="104" y="248" width="24" height="12" rx="4" fill="#C4321F"/>
+  <!-- заднее крыло -->
+  <path d="M120 300c18-62 72-92 128-92 40 0 70 14 92 34" fill="none" stroke="#1A1E1B" stroke-width="14" stroke-linecap="round"/>
+  <!-- колёса: толстые шины, литые диски -->
+  <g>
+    <circle cx="214" cy="376" r="82" fill="#0F1410"/>
+    <circle cx="214" cy="376" r="54" fill="#2A2F2B"/>
+    <circle cx="214" cy="376" r="40" fill="#3B423C"/>
+    <circle cx="214" cy="376" r="40" fill="none" stroke="#2FA24A" stroke-width="5"/>
+    <g stroke="#1A1E1B" stroke-width="7" stroke-linecap="round"><path d="M214 340v72M178 376h72M188 350l52 52M240 350l-52 52"/></g>
+    <circle cx="214" cy="376" r="14" fill="#8E978E"/>
+  </g>
+  <g>
+    <circle cx="640" cy="376" r="82" fill="#0F1410"/>
+    <circle cx="640" cy="376" r="54" fill="#2A2F2B"/>
+    <g stroke="#3B423C" stroke-width="9" stroke-linecap="round"><path d="M640 330v92M594 376h92M607 343l66 66M673 343l-66 66"/></g>
+    <circle cx="640" cy="376" r="18" fill="#8E978E"/>
+    <circle cx="640" cy="376" r="54" fill="none" stroke="#2FA24A" stroke-width="4"/>
+  </g>
+  <!-- задний амортизатор -->
+  <path d="M262 300 228 368" stroke="#8E978E" stroke-width="10" stroke-linecap="round"/>
+  <path d="M258 306 236 352" stroke="#5CC85A" stroke-width="5" stroke-linecap="round" stroke-dasharray="4 5"/>
+  <!-- корпус под седлом и батарея -->
+  <path d="M236 262c8-22 30-34 60-34h150c18 0 26 10 22 24l-22 88H300c-38 0-70-30-64-78z" fill="#0F1410"/>
+  <rect x="318" y="262" width="104" height="54" rx="10" fill="#1F7A2E"/>
+  <rect x="330" y="274" width="80" height="8" rx="4" fill="#5CC85A"/>
+  <rect x="330" y="292" width="80" height="8" rx="4" fill="#5CC85A" opacity=".7"/>
+  <!-- седло -->
+  <path d="M276 224c4-14 18-20 36-20h120c18 0 26 8 22 18l-2 6H284c-8 0-10-2-8-4z" fill="#141814"/>
+  <!-- подножка (площадка для ног) -->
+  <path d="M420 336h120l-6 18H412z" fill="#0F1410"/>
+  <!-- передняя труба с зелёной полосой -->
+  <path d="M520 342c30-60 50-120 62-176" fill="none" stroke="#0F1410" stroke-width="30" stroke-linecap="round"/>
+  <path d="M528 316c22-46 38-94 48-140" fill="none" stroke="#2FA24A" stroke-width="6" stroke-linecap="round"/>
+  <!-- вилка -->
+  <path d="M584 170 634 372" stroke="#3B423C" stroke-width="16" stroke-linecap="round"/>
+  <path d="M598 226 626 340" stroke="#8E978E" stroke-width="7" stroke-linecap="round"/>
+  <!-- переднее крыло -->
+  <path d="M574 330c20-34 46-46 70-46 26 0 46 12 60 32" fill="none" stroke="#1A1E1B" stroke-width="12" stroke-linecap="round"/>
+  <!-- руль, зеркало -->
+  <path d="M582 168 568 96" stroke="#0F1410" stroke-width="14" stroke-linecap="round"/>
+  <path d="M548 92h50" stroke="#0F1410" stroke-width="12" stroke-linecap="round"/>
+  <path d="M536 94h18" stroke="#3B423C" stroke-width="16" stroke-linecap="round"/>
+  <path d="M566 92 552 46" stroke="#1A1E1B" stroke-width="5" stroke-linecap="round"/>
+  <ellipse cx="550" cy="40" rx="13" ry="18" fill="#1A1E1B"/>
+  <!-- корзина на кронштейне -->
+  <path d="M592 176 628 172M600 150l22 22" stroke="#1A1E1B" stroke-width="7" stroke-linecap="round"/>
+  <g fill="none" stroke="#1A1E1B" stroke-width="5" stroke-linejoin="round">
+    <path d="M612 112h108l-10 60h-90z"/>
+    <path d="M636 112l-4 60M660 112v60M684 112l4 60M706 112l2 58M616 132h100M618 152h96"/>
+  </g>
+  <!-- фара -->
+  <circle cx="606" cy="180" r="20" fill="#1A1E1B"/>
+  <circle cx="610" cy="180" r="12" fill="#FFF3B8"/>
+</svg>

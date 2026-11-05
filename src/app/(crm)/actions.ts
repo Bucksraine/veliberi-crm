@@ -8,6 +8,7 @@ import { DomainError, issueBike, recordPayment, returnBike } from "@/lib/billing
 import { remindNow } from "@/lib/bot/reminders";
 import { normalizePassport, normalizePhone, normalizeTgUsername, TG_USERNAME_RE } from "@/lib/format";
 import { Prisma } from "@prisma/client";
+import { syncLock } from "@/lib/payments";
 import { decodeQr, isValidPayLink, removeSbp, saveSbp, saveSbpLink, SBP_MAX_BYTES, SBP_MIME } from "@/lib/sbp";
 import { WAREHOUSE } from "@/lib/geo";
 
@@ -79,6 +80,9 @@ export async function recordPaymentAction(input: z.input<typeof paySchema>): Pro
   try {
     const d = paySchema.parse(input);
     await recordPayment(d.chargeId, d.amount, d.method, s.name);
+    // Оплата могла закрыть долг — снимаем блокировку запуска.
+    const { contract } = await db.charge.findUniqueOrThrow({ where: { id: d.chargeId }, select: { contract: { select: { bikeId: true } } } });
+    await syncLock(contract.bikeId);
     refreshAll();
     return { ok: true };
   } catch (e) {
@@ -89,7 +93,9 @@ export async function recordPaymentAction(input: z.input<typeof paySchema>): Pro
 export async function returnBikeAction(bikeId: number): Promise<ActionResult> {
   await requireSession();
   try {
-    await returnBike(z.number().int().positive().parse(bikeId));
+    const id = z.number().int().positive().parse(bikeId);
+    await returnBike(id);
+    await syncLock(id);
     refreshAll();
     return { ok: true };
   } catch (e) {

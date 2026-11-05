@@ -1,18 +1,22 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
+import { getCourierId } from "@/lib/courier";
 import { fmtDate } from "@/lib/dates";
 import { buildContractDocx } from "@/lib/docx";
 import { companySettings } from "@/lib/settings";
 import { botLink } from "@/lib/bot/messages";
 
 export async function GET(_: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  if (!(await getSession())) return NextResponse.json({ error: "Требуется вход" }, { status: 401 });
+  const admin = await getSession();
+  const courierId = admin ? null : await getCourierId();
+  if (!admin && !courierId) return NextResponse.json({ error: "Требуется вход" }, { status: 401 });
   const id = Number((await params).id);
   const c = Number.isInteger(id)
     ? await db.contract.findUnique({ where: { id }, include: { client: true, bike: true, tariff: true } })
     : null;
-  if (!c) return NextResponse.json({ error: "Договор не найден" }, { status: 404 });
+  // Курьер видит только свои договоры; чужой — как будто его нет.
+  if (!c || (courierId && c.clientId !== courierId)) return NextResponse.json({ error: "Договор не найден" }, { status: 404 });
 
   const company = await companySettings();
   const buf = await buildContractDocx(

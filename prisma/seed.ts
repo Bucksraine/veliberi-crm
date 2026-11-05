@@ -6,6 +6,7 @@ import { MAP_BOUNDS, WAREHOUSE, clampToMap } from "../src/lib/geo";
 import { ensureCharges, newLinkCode, periodWords } from "../src/lib/billing";
 import { beforeText, overdueText } from "../src/lib/bot/messages";
 import { rub } from "../src/lib/money";
+import { syncAllLocks } from "../src/lib/payments";
 
 // Демо-данные строятся относительно «сегодня», чтобы система всегда выглядела живой.
 // Повторный запуск полностью пересоздаёт данные (кроме пользователей).
@@ -59,6 +60,9 @@ const passport = () => `45 ${Math.floor(rnd() * 90 + 10)} ${Math.floor(rnd() * 9
 async function main() {
   console.log("Очищаю данные…");
   await db.botMessage.deleteMany();
+  await db.paymentIntent.deleteMany();
+  await db.rentalRequest.deleteMany();
+  await db.loginCode.deleteMany();
   await db.payment.deleteMany();
   await db.charge.deleteMany();
   await db.contract.deleteMany();
@@ -68,6 +72,8 @@ async function main() {
   await db.client.deleteMany();
   await db.tariff.deleteMany();
   await db.botSettings.deleteMany();
+  await db.bikeModel.deleteMany();
+  await db.rentalPoint.deleteMany();
 
   const login = process.env.ADMIN_LOGIN || "admin";
   const password = process.env.ADMIN_PASSWORD || "velibery2026";
@@ -84,16 +90,37 @@ async function main() {
   };
   await db.botSettings.create({ data: { id: 1 } });
 
-  // Велосипеды: 50 штук, 8 на складе.
+  // Точки выдачи (демо: склад из макета и три точки у метро — настоящие адреса даст Велибери).
+  const points = [
+    await db.rentalPoint.create({ data: { name: "Велибери · Склад", address: "ул. Академика Волгина, 21", lat: 55.6449, lng: 37.5176, sortOrder: 1 } }),
+    await db.rentalPoint.create({ data: { name: "Велибери · Тёплый Стан", address: "у м. Тёплый Стан", lat: 55.6189, lng: 37.5056, hours: "Ежедневно 10:00–20:00", sortOrder: 2 } }),
+    await db.rentalPoint.create({ data: { name: "Велибери · Профсоюзная", address: "у м. Профсоюзная", lat: 55.6777, lng: 37.5627, hours: "Ежедневно 10:00–20:00", sortOrder: 3 } }),
+    await db.rentalPoint.create({ data: { name: "Велибери · Юго-Западная", address: "у м. Юго-Западная", lat: 55.6634, lng: 37.483, hours: "Пн–Сб 10:00–19:00", sortOrder: 4 } }),
+  ];
+  // Модели (демо-характеристики — заменятся на настоящие).
+  const models = {
+    courier: await db.bikeModel.create({
+      data: { name: "Велибери Курьер", tagline: "Электромопед с корзиной и багажником", image: "/bikes/courier.svg", speedKmh: 25, rangeKm: 70, battery: "48 В · 20 А·ч", motorW: 500, weightKg: 28, maxLoadKg: 150, sortOrder: 1 },
+    }),
+    max: await db.bikeModel.create({
+      data: { name: "Велибери Курьер Макс", tagline: "С термокоробом и усиленной батареей", image: "/bikes/courier-max.svg", speedKmh: 25, rangeKm: 120, battery: "60 В · 30 А·ч", motorW: 750, weightKg: 34, maxLoadKg: 180, sortOrder: 2 },
+    }),
+  };
+
+  // Велосипеды: 50 штук, 8 на складе. Свободные расставлены по точкам.
   const bikes = new Map<string, number>();
   for (let i = 1; i <= 50; i++) {
+    const c = code(i);
+    const stockIdx = STOCK.indexOf(c);
     const b = await db.bike.create({
       data: {
-        code: code(i),
+        code: c,
         status: "STOCK",
         lat: WAREHOUSE.lat,
         lng: WAREHOUSE.lng,
         battery: 70 + Math.floor(rnd() * 30),
+        bikeModelId: i % 3 === 0 ? models.max.id : models.courier.id,
+        pointId: points[stockIdx >= 0 ? stockIdx % points.length : 0].id,
         createdAt: addDays(T, -90),
       },
     });
@@ -289,6 +316,15 @@ async function main() {
 
   // Закрепляем «Срок оплаты прошёл» в истории.
   await ensureCharges(now);
+
+  // Кабинет курьера: у Тимура сохранена карта и включён автоплатёж, контакты заполнены.
+  await db.client.updateMany({
+    where: { fullName: "Тимур Абдуллаев" },
+    data: { cardToken: "demo_seed", cardMask: "•••• 4242", autopay: true, whatsapp: "+7 985 663-30-18", vk: "vk.com/timur_courier", consentAt: addDays(T, -38) },
+  });
+  await db.client.updateMany({ where: { fullName: "Алишер Каримов" }, data: { telegramUsername: "alisher_k", whatsapp: "+7 901 318-12-40" } });
+  // Должники с просрочкой от 3 дней — запуск заблокирован.
+  await syncAllLocks(now);
 
   const [c, b, ch] = await Promise.all([db.client.count(), db.bike.count({ where: { status: "RENTED" } }), db.charge.count()]);
   console.log(`Готово: клиентов ${c}, в аренде ${b}, начислений ${ch}. Вход: ${login} / ${password}`);

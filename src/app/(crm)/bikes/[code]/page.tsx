@@ -37,7 +37,7 @@ export default async function BikePage({ params }: Params) {
 
   const chip =
     debt > 0
-      ? { text: `Долг ${rub(debt)}`, tone: "debt" }
+      ? { text: bike.locked ? `Заблокирован · долг ${rub(debt)}` : `Долг ${rub(debt)}`, tone: "debt" }
       : bike.status === "RENTED"
         ? { text: "В аренде", tone: "ok" }
         : bike.status === "SERVICE"

@@ -14,7 +14,8 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="ru" className={`${inter.variable} ${ptSerif.variable}`}>
+    // suppressHydrationWarning: скрипт заставки приложения добавляет класс к <html> до гидрации.
+    <html lang="ru" className={`${inter.variable} ${ptSerif.variable}`} suppressHydrationWarning>
       <body>{children}</body>
     </html>
   );

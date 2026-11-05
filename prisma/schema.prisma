@@ -20,8 +20,11 @@ model User {
 model Client {
   id             Int        @id @default(autoincrement())
   fullName       String
-  passport       String
+  // Пусто у тех, кто зарегистрировался в приложении и ещё не получал велосипед.
+  passport       String     @default("")
   phone          String
+  // Откуда пришёл: crm — заведён при выдаче, app — сам зарегистрировался в приложении.
+  source         String     @default("crm")
   // @username курьера (без @, в нижнем регистре) — вносится заранее, при выдаче.
   // Если курьер запустит бота сам, без QR, бот найдёт его по этому имени.
   telegramUsername String?  @unique
@@ -30,9 +33,107 @@ model Client {
   botLinkCode    String     @unique
   botLinkedAt    DateTime?
   note           String     @default("")
+  // Мессенджеры и соцсети курьера (заполняет он сам в кабинете или администратор).
+  whatsapp       String?
+  max            String?
+  vk             String?
+  instagram      String?
+  // Реквизиты курьера — для возвратов и закрывающих документов.
+  inn            String?
+  bankName       String?
+  bankBik        String?
+  bankAccount    String?
+  // Согласие на обработку персональных данных (152-ФЗ), даётся при первом входе в кабинет.
+  consentAt      DateTime?
+  // Автоплатёж: сохранённая карта у платёжного провайдера (храним только токен и маску, не номер карты).
+  autopay        Boolean    @default(false)
+  cardToken      String?
+  cardMask       String?
   createdAt      DateTime   @default(now())
   contracts      Contract[]
   botMessages    BotMessage[]
+  paymentIntents PaymentIntent[]
+  requests       RentalRequest[]
+}
+
+// Точка выдачи велосипедов (склад/пункт проката).
+model RentalPoint {
+  id        Int             @id @default(autoincrement())
+  name      String
+  address   String
+  lat       Float
+  lng       Float
+  hours     String          @default("Ежедневно 9:00–21:00")
+  phone     String          @default("")
+  active    Boolean         @default(true)
+  sortOrder Int             @default(0)
+  bikes     Bike[]
+  requests  RentalRequest[]
+}
+
+// Модель велосипеда для каталога в приложении.
+model BikeModel {
+  id          Int             @id @default(autoincrement())
+  name        String
+  tagline     String          @default("")
+  image       String // путь в public/ или URL
+  speedKmh    Int
+  rangeKm     Int
+  battery     String // «48 В · 20 А·ч»
+  motorW      Int
+  weightKg    Int
+  maxLoadKg   Int
+  sortOrder   Int             @default(0)
+  active      Boolean         @default(true)
+  bikes       Bike[]
+  requests    RentalRequest[]
+}
+
+// Заявка из приложения: «хочу взять велосипед на этой точке».
+model RentalRequest {
+  id        Int          @id @default(autoincrement())
+  clientId  Int
+  pointId   Int
+  modelId   Int?
+  tariffId  Int
+  status    String       @default("NEW") // NEW | DONE | CANCELED
+  comment   String       @default("")
+  createdAt DateTime     @default(now())
+  client    Client       @relation(fields: [clientId], references: [id])
+  point     RentalPoint  @relation(fields: [pointId], references: [id])
+  model     BikeModel?   @relation(fields: [modelId], references: [id])
+  tariff    Tariff       @relation(fields: [tariffId], references: [id])
+
+  @@index([status, createdAt])
+}
+
+// Код входа в кабинет курьера. Храним хеш, а не сам код.
+model LoginCode {
+  id        Int      @id @default(autoincrement())
+  phone     String
+  codeHash  String
+  attempts  Int      @default(0)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime @default(now())
+
+  @@index([phone, createdAt])
+}
+
+// Платёж курьера из кабинета: создаётся до перехода в банк, проводится после подтверждения.
+model PaymentIntent {
+  id         String    @id @default(cuid())
+  clientId   Int
+  amount     Int
+  method     String // sbp | card | saved_card | autopay
+  status     String    @default("PENDING") // PENDING | SUCCEEDED | CANCELED
+  providerId String?
+  saveCard   Boolean   @default(false)
+  createdAt  DateTime  @default(now())
+  paidAt     DateTime?
+  client     Client    @relation(fields: [clientId], references: [id])
+
+  @@index([clientId, createdAt])
 }
 
 model Tariff {
@@ -45,6 +146,7 @@ model Tariff {
   sortOrder  Int        @default(0)
   active     Boolean    @default(true)
   contracts  Contract[]
+  requests   RentalRequest[]
 }
 
 model Bike {
@@ -57,6 +159,14 @@ model Bike {
   battery      Int        @default(100)
   mileageToday Float      @default(0)
   gpsUpdatedAt DateTime   @default(now())
+  // Запуск заблокирован за долг (через GPS-трекер, только когда велосипед стоит).
+  locked       Boolean    @default(false)
+  lockedAt     DateTime?
+  bikeModelId  Int?
+  // Где стоит, пока на складе.
+  pointId      Int?
+  bikeModel    BikeModel?   @relation(fields: [bikeModelId], references: [id])
+  point        RentalPoint? @relation(fields: [pointId], references: [id])
   createdAt    DateTime   @default(now())
   contracts    Contract[]
   gpsPoints    GpsPoint[]
@@ -153,6 +263,8 @@ model BotSettings {
   notifyAdmin    Boolean @default(false)
   sendHour       Int     @default(10)
   adminDebtDays  Int     @default(3)
+  // Через сколько дней просрочки блокировать запуск велосипеда.
+  blockAfterDays Int     @default(3)
   payInstructions String @default("Перевод по СБП на номер +7 900 000-00-00 (Велибери). В комментарии укажите номер велосипеда.")
 }
 

@@ -3,6 +3,7 @@ import { ensureCharges } from "../src/lib/billing";
 import { runReminders } from "../src/lib/bot/reminders";
 import { createBot } from "../src/lib/bot/handlers";
 import { syncGps } from "../src/lib/gps";
+import { runAutopay, syncAllLocks } from "../src/lib/payments";
 import { db } from "../src/lib/db";
 
 // Фоновые задачи CRM: начисления, напоминания, GPS и Telegram-бот (long polling).
@@ -37,7 +38,15 @@ async function main() {
       const { sent } = await runReminders();
       if (sent) log(`[reminders] отправлено: ${sent}`);
     }),
-    every("gps", 60_000, () => syncGps()),
+    every("gps", 60_000, async () => {
+      await syncGps();
+      // Блокировка по долгу проверяется по свежим координатам: только стоящий велосипед.
+      await syncAllLocks();
+    }),
+    every("autopay", 10 * 60_000, async () => {
+      const n = await runAutopay();
+      if (n) log(`[autopay] списано по картам: ${n}`);
+    }),
   ];
 
   const token = process.env.TELEGRAM_BOT_TOKEN;
