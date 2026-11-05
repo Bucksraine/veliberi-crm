@@ -80,7 +80,7 @@ export default async function BotPage() {
 
           <section aria-label="Реквизиты" className="card pad-lg" style={{ display: "flex", flexDirection: "column", gap: 12, boxShadow: "none" }}>
             <h2 className="h2">Реквизиты</h2>
-            <SettingsForms payInstructions={settings.payInstructions} requisites={company.requisites} city={company.city} />
+            <SettingsForms payInstructions={settings.payInstructions} requisites={company.requisites} city={company.city} hotline={company.hotline} />
           </section>
         </div>
 
@@ -90,7 +90,7 @@ export default async function BotPage() {
             <div className="screen">
               <div className="head">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <div className="logo"><img src="/logo.png" alt="" /></div>
+                <div className="logo"><img src="/brand/logo.svg" alt="" /></div>
                 <div style={{ display: "flex", flexDirection: "column" }}>
                   <span style={{ fontSize: 14, fontWeight: 700 }}>Велибери · оплаты</span>
                   <span style={{ fontSize: 12, color: "var(--text-2)" }}>бот</span>

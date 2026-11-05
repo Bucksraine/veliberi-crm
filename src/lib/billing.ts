@@ -170,8 +170,6 @@ export async function issueBike(input: IssueInput, now = new Date()) {
     }
 
     await tx.bike.update({ where: { id: bike.id }, data: { status: "RENTED", mileageToday: 0 } });
-    // Заявка из приложения выполнена — велосипед выдан.
-    await tx.rentalRequest.updateMany({ where: { clientId: client.id, status: "NEW" }, data: { status: "DONE" } });
     await tx.bikeEvent.create({
       data: { bikeId: bike.id, kind: "issued", text: `Выдан по договору № ${number}`, createdAt: now },
     });

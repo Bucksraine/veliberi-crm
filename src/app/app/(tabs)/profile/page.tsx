@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { ChevronRight, FileText, LogOut } from "lucide-react";
+import Link from "next/link";
+import { ChevronRight, CreditCard, FileText, LifeBuoy, LogOut } from "lucide-react";
 import { db } from "@/lib/db";
 import { requireCourier } from "@/lib/courier";
 import { fmtDate } from "@/lib/dates";
@@ -15,16 +16,28 @@ export default async function ProfilePage() {
 
   return (
     <>
-      <header className="m-top">
+      <header className="m-head">
         <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-          <div className="avatar" style={{ width: 58, height: 58, fontSize: 20, background: "#1e241e", color: "var(--green-400)" }}>{initials(me.fullName)}</div>
+          <div className="avatar" style={{ width: 58, height: 58, fontSize: 20, background: "var(--a-raised)", color: "var(--a-green)" }}>{initials(me.fullName)}</div>
           <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: 20, fontWeight: 800 }}>{me.fullName}</div>
-            <span className="hint">{me.phone}</span>
+            <span className="over">{me.phone}</span>
           </div>
         </div>
       </header>
       <div className="m-body">
+        <div className="m-card tight">
+          <Link href="/app/cards" className="m-item">
+            <span className="m-ico green"><CreditCard size={20} aria-hidden /></span>
+            <span className="grow"><b>Мои карты</b><span>Оплата и автоплатёж</span></span>
+            <ChevronRight size={18} color="var(--a-text-3)" aria-hidden />
+          </Link>
+          <Link href="/app/help" className="m-item">
+            <span className="m-ico"><LifeBuoy size={20} aria-hidden /></span>
+            <span className="grow"><b>Помощь</b><span>Горячая линия, точки, вопросы</span></span>
+            <ChevronRight size={18} color="var(--a-text-3)" aria-hidden />
+          </Link>
+        </div>
         <ProfileForm
           initial={{
             fullName: me.fullName,
@@ -42,16 +55,16 @@ export default async function ProfilePage() {
 
         {contracts.length > 0 && (
           <>
-            <h2 className="m-h2">Документы</h2>
-            <section className="m-card flat" aria-label="Документы">
+            <h2 className="m-section-title">Документы</h2>
+            <section className="m-card tight" aria-label="Документы">
               {contracts.map((c) => (
-                <a key={c.id} href={`/api/contracts/${c.id}/docx`} className="m-list-item">
+                <a key={c.id} href={`/api/contracts/${c.id}/docx`} className="m-item">
                   <span className="m-ico"><FileText size={20} aria-hidden /></span>
                   <span className="grow">
                     <b>Договор № {c.number}</b>
                     <span>{c.bike.code} · от {fmtDate(c.startAt)}{c.status === "CLOSED" ? " · закрыт" : ""}</span>
                   </span>
-                  <ChevronRight size={18} color="var(--muted)" aria-hidden />
+                  <ChevronRight size={18} color="var(--a-text-3)" aria-hidden />
                 </a>
               ))}
             </section>
@@ -59,7 +72,7 @@ export default async function ProfilePage() {
         )}
 
         <form action={logoutAction}>
-          <button className="m-btn light" style={{ color: "var(--red-700)" }}>
+          <button className="m-btn dark" style={{ color: "var(--a-red)" }}>
             <LogOut size={18} aria-hidden /> Выйти
           </button>
         </form>

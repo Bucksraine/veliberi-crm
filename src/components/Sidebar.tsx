@@ -21,7 +21,7 @@ export function Sidebar({ userName }: { userName: string }) {
     <nav aria-label="Разделы" className="sidebar">
       <Link href="/" className="sidebar-logo">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/logo.png" alt="Велибери" />
+        <img src="/brand/logo.svg" alt="Велибери" />
       </Link>
       {NAV.map(({ href, label, icon: Icon, match }) => (
         <Link key={href} href={href} className="nav-item" aria-current={match(path) ? "page" : undefined}>

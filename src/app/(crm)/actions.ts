@@ -165,6 +165,12 @@ export async function updateBotSettingsAction(input: z.input<typeof settingsSche
 const companySchema = z.object({
   requisites: z.string().trim().min(3, "Укажите реквизиты").max(600),
   city: z.string().trim().min(2).max(60),
+  hotline: z
+    .string()
+    .optional()
+    .transform((v) => (v?.trim() ? normalizePhone(v) : ""))
+    // 8 800 … тоже подходит: normalizePhone приводит его к +7 800 …
+    .refine((v) => !v || /^\+7 \d{3} \d{3}-\d{2}-\d{2}$/.test(v), "Горячая линия: +7 900 000-00-00 или 8 800 …"),
 });
 
 export async function updateCompanyAction(input: z.input<typeof companySchema>): Promise<ActionResult> {
@@ -174,7 +180,9 @@ export async function updateCompanyAction(input: z.input<typeof companySchema>):
     await db.$transaction([
       db.setting.upsert({ where: { key: "company.requisites" }, update: { value: d.requisites }, create: { key: "company.requisites", value: d.requisites } }),
       db.setting.upsert({ where: { key: "company.city" }, update: { value: d.city }, create: { key: "company.city", value: d.city } }),
+      db.setting.upsert({ where: { key: "company.hotline" }, update: { value: d.hotline }, create: { key: "company.hotline", value: d.hotline } }),
     ]);
+    revalidatePath("/app", "layout");
     revalidatePath("/bot");
     revalidatePath("/contracts/new");
     return { ok: true };

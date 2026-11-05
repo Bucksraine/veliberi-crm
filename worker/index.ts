@@ -4,6 +4,7 @@ import { runReminders } from "../src/lib/bot/reminders";
 import { createBot } from "../src/lib/bot/handlers";
 import { syncGps } from "../src/lib/gps";
 import { runAutopay, syncAllLocks } from "../src/lib/payments";
+import { checkGuards } from "../src/lib/rider";
 import { db } from "../src/lib/db";
 
 // Фоновые задачи CRM: начисления, напоминания, GPS и Telegram-бот (long polling).
@@ -42,6 +43,8 @@ async function main() {
       await syncGps();
       // Блокировка по долгу проверяется по свежим координатам: только стоящий велосипед.
       await syncAllLocks();
+      const alarms = await checkGuards();
+      if (alarms) log(`[guard] тревог: ${alarms}`);
     }),
     every("autopay", 10 * 60_000, async () => {
       const n = await runAutopay();

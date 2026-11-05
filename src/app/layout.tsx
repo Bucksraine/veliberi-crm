@@ -8,7 +8,7 @@ const ptSerif = PT_Serif({ subsets: ["latin", "cyrillic"], weight: ["400", "700"
 export const metadata: Metadata = {
   title: { default: "Велибери CRM", template: "%s · Велибери CRM" },
   description: "CRM проката электровелосипедов Велибери",
-  icons: { icon: "/logo.png" },
+  icons: { icon: "/brand/logo.svg" },
   robots: { index: false, follow: false },
 };
 

@@ -45,15 +45,30 @@ model Client {
   bankAccount    String?
   // Согласие на обработку персональных данных (152-ФЗ), даётся при первом входе в кабинет.
   consentAt      DateTime?
-  // Автоплатёж: сохранённая карта у платёжного провайдера (храним только токен и маску, не номер карты).
+  // Автоплатёж: в день оплаты списываем с основной карты (PaymentCard.isDefault).
   autopay        Boolean    @default(false)
-  cardToken      String?
-  cardMask       String?
   createdAt      DateTime   @default(now())
   contracts      Contract[]
   botMessages    BotMessage[]
   paymentIntents PaymentIntent[]
-  requests       RentalRequest[]
+  cards          PaymentCard[]
+  tickets        ServiceTicket[]
+}
+
+// Привязанная карта курьера. Номер карты не храним — только токен провайдера и последние 4 цифры.
+model PaymentCard {
+  id        Int      @id @default(autoincrement())
+  clientId  Int
+  token     String
+  brand     String // visa | mastercard | mir
+  last4     String
+  expMonth  Int
+  expYear   Int
+  isDefault Boolean  @default(false)
+  createdAt DateTime @default(now())
+  client    Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([clientId])
 }
 
 // Точка выдачи велосипедов (склад/пункт проката).
@@ -68,7 +83,6 @@ model RentalPoint {
   active    Boolean         @default(true)
   sortOrder Int             @default(0)
   bikes     Bike[]
-  requests  RentalRequest[]
 }
 
 // Модель велосипеда для каталога в приложении.
@@ -86,26 +100,8 @@ model BikeModel {
   sortOrder   Int             @default(0)
   active      Boolean         @default(true)
   bikes       Bike[]
-  requests    RentalRequest[]
 }
 
-// Заявка из приложения: «хочу взять велосипед на этой точке».
-model RentalRequest {
-  id        Int          @id @default(autoincrement())
-  clientId  Int
-  pointId   Int
-  modelId   Int?
-  tariffId  Int
-  status    String       @default("NEW") // NEW | DONE | CANCELED
-  comment   String       @default("")
-  createdAt DateTime     @default(now())
-  client    Client       @relation(fields: [clientId], references: [id])
-  point     RentalPoint  @relation(fields: [pointId], references: [id])
-  model     BikeModel?   @relation(fields: [modelId], references: [id])
-  tariff    Tariff       @relation(fields: [tariffId], references: [id])
-
-  @@index([status, createdAt])
-}
 
 // Код входа в кабинет курьера. Храним хеш, а не сам код.
 model LoginCode {
@@ -125,7 +121,10 @@ model PaymentIntent {
   id         String    @id @default(cuid())
   clientId   Int
   amount     Int
-  method     String // sbp | card | saved_card | autopay
+  method     String // sbp | card | autopay | bind (привязка карты)
+  cardId     Int?
+  // Куда вернуть курьера после банка.
+  returnTo   String    @default("/app/pay")
   status     String    @default("PENDING") // PENDING | SUCCEEDED | CANCELED
   providerId String?
   saveCard   Boolean   @default(false)
@@ -146,7 +145,6 @@ model Tariff {
   sortOrder  Int        @default(0)
   active     Boolean    @default(true)
   contracts  Contract[]
-  requests   RentalRequest[]
 }
 
 model Bike {
@@ -162,6 +160,11 @@ model Bike {
   // Запуск заблокирован за долг (через GPS-трекер, только когда велосипед стоит).
   locked       Boolean    @default(false)
   lockedAt     DateTime?
+  // Охрана: курьер поставил байк на охрану — движение дальше 50 м от этой точки поднимает тревогу.
+  guard        Boolean    @default(false)
+  guardLat     Float?
+  guardLng     Float?
+  guardAlarmAt DateTime?
   bikeModelId  Int?
   // Где стоит, пока на складе.
   pointId      Int?
@@ -171,6 +174,7 @@ model Bike {
   contracts    Contract[]
   gpsPoints    GpsPoint[]
   events       BikeEvent[]
+  tickets      ServiceTicket[]
 }
 
 model Contract {
@@ -181,6 +185,8 @@ model Contract {
   tariffId  Int
   price     Int // цена периода на момент заключения
   periodDays Int
+  // Комплект выдачи — принимается обратно на точке.
+  kit       String    @default("Электровелосипед, 2 аккумулятора, зарядное устройство")
   startAt   DateTime
   closedAt  DateTime?
   status    String    @default("ACTIVE") // ACTIVE | CLOSED
@@ -290,3 +296,22 @@ model Setting {
   key   String @id
   value String
 }
+
+// Курьер сообщил о поломке из приложения.
+model ServiceTicket {
+  id        Int       @id @default(autoincrement())
+  clientId  Int
+  bikeId    Int
+  kind      String // wont_start | battery | brakes | wheel | light | accident | other
+  comment   String    @default("")
+  lat       Float?
+  lng       Float?
+  status    String    @default("NEW") // NEW | IN_PROGRESS | DONE
+  createdAt DateTime  @default(now())
+  closedAt  DateTime?
+  client    Client    @relation(fields: [clientId], references: [id])
+  bike      Bike      @relation(fields: [bikeId], references: [id])
+
+  @@index([status, createdAt])
+}
+

@@ -34,18 +34,18 @@ export default async function HistoryPage() {
 
   return (
     <>
-      <header className="m-top">
-        <span className="hint">Оплачено за всё время</span>
+      <header className="m-head">
+        <span className="over">Оплачено за всё время</span>
         <div className="m-big">{rub(total)}</div>
       </header>
       <div className="m-body">
-        <section className="m-card flat" aria-label="Платежи">
+        <section className="m-card tight" aria-label="Платежи">
           {[...groups.entries()].map(([k, list]) => {
             const [day, time, method, bike] = k.split("|");
             const m = METHOD[method] ?? METHOD.transfer;
             const Icon = m.icon;
             return (
-              <div key={k} className="m-list-item">
+              <div key={k} className="m-item">
                 <span className="m-ico green"><Icon size={20} aria-hidden /></span>
                 <span className="grow">
                   <b>{rub(list.reduce((s, p) => s + p.amount, 0))}</b>
@@ -55,7 +55,7 @@ export default async function HistoryPage() {
               </div>
             );
           })}
-          {!payments.length && <div className="empty">Платежей пока нет</div>}
+          {!payments.length && <div className="m-sub">Платежей пока нет</div>}
         </section>
       </div>
     </>

@@ -34,7 +34,6 @@ export async function clientRows(now = new Date()) {
         orderBy: { startAt: "desc" },
         include: { bike: true, tariff: true, charges: { where: { paidAt: null } } },
       },
-      requests: { where: { status: "NEW" }, include: { point: true, tariff: true }, take: 1 },
     },
     orderBy: { fullName: "asc" },
   });
@@ -44,12 +43,7 @@ export async function clientRows(now = new Date()) {
     const open = c.contracts.flatMap((k) => k.charges);
     let status = payStatus(open, !!active, now);
     // Зарегистрировался в приложении и ещё не брал велосипед.
-    if (!c.contracts.length) {
-      const req = c.requests[0];
-      status = req
-        ? { text: `Заявка · ${req.point.name.replace(/^Велибери ·\s*/, "")}`, tone: "soon", debt: 0, days: 0 }
-        : { text: "Из приложения", tone: "grey", debt: 0, days: 0 };
-    }
+    if (!c.contracts.length) status = { text: "Из приложения", tone: "grey", debt: 0, days: 0 };
     return {
       id: c.id,
       name: c.fullName,

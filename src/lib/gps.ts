@@ -16,7 +16,7 @@ async function fetchPositions(now: Date): Promise<Position[]> {
   return bikes.map((b) => {
     const battery = b.battery <= 12 ? 96 : Math.max(5, b.battery - (Math.random() < 0.5 ? 1 : 0));
     // Заблокированный стоит; остальные иногда паркуются (курьер на заказе).
-    if (b.locked || Math.random() < 0.35) return { bikeId: b.id, lat: b.lat, lng: b.lng, battery, at: now };
+    if (b.locked || b.guard || Math.random() < 0.35) return { bikeId: b.id, lat: b.lat, lng: b.lng, battery, at: now };
     // Случайное блуждание до ~250 м за тик, с лёгким «дрейфом», чтобы маршрут не дрожал на месте.
     const step = 0.0022;
     const angle = ((b.id * 37 + now.getMinutes() * 7) % 360) * (Math.PI / 180) + (Math.random() - 0.5) * 1.6;
@@ -30,6 +30,11 @@ async function fetchPositions(now: Date): Promise<Position[]> {
  * С API SmartLink: отправить команду блокировки/разблокировки и вернуть результат.
  */
 export async function sendLockCommand(_bikeCode: string, _locked: boolean): Promise<boolean> {
+  return true;
+}
+
+/** Охрана: трекер следит за перемещением и датчиком наклона. Демо — команда «проходит» сразу. */
+export async function sendGuardCommand(_bikeCode: string, _on: boolean): Promise<boolean> {
   return true;
 }
 

@@ -80,7 +80,7 @@ export function ProfileForm({ initial }: { initial: Values }) {
         </section>
       ))}
       {msg && <div className={msg.ok ? "m-note" : "m-error"} role="status">{msg.text}</div>}
-      <button className="m-btn green" disabled={pending || !dirty}>{pending ? "Сохраняем…" : "Сохранить"}</button>
+      <button className="m-btn" disabled={pending || !dirty}>{pending ? "Сохраняем…" : "Сохранить"}</button>
     </form>
   );
 }

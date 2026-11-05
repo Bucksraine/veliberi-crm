@@ -18,7 +18,7 @@ export default async function TabsLayout({ children }: { children: React.ReactNo
       ]
     : [
         { href: "/app", label: "Точки", icon: "home" },
-        { href: "/app/bikes", label: "Велосипеды", icon: "bikes" },
+        { href: "/app/bikes", label: "Байки", icon: "bikes" },
         { href: "/app/profile", label: "Профиль", icon: "profile" },
       ];
   return (

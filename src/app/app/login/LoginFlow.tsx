@@ -98,14 +98,14 @@ export function LoginFlow({ demo }: { demo: boolean }) {
             <input id="phone" className="m-input" type="tel" inputMode="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(formatPhone(e.target.value))} autoFocus />
           </div>
           {error && <div className="m-error" role="alert">{error}</div>}
-          <button className="m-btn green" disabled={pending || digits.length !== 11}>{pending ? "Отправляем…" : "Получить код"}</button>
+          <button className="m-btn" disabled={pending || digits.length !== 11}>{pending ? "Отправляем…" : "Получить код"}</button>
           {demo && (
             <div style={{ display: "flex", flexDirection: "column", gap: 8, paddingTop: 8, borderTop: "1px solid var(--divider)" }}>
               <span className="m-sub" style={{ textAlign: "center" }}>Демо-вход</span>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0,1fr))", gap: 8 }}>
-                <button type="button" className="m-btn light sm" style={{ width: "100%" }} onClick={() => demoLogin("rider")} disabled={pending}>Курьер</button>
-                <button type="button" className="m-btn light sm" style={{ width: "100%" }} onClick={() => demoLogin("debtor")} disabled={pending}>С долгом</button>
-                <button type="button" className="m-btn light sm" style={{ width: "100%" }} onClick={() => demoLogin("guest")} disabled={pending}>Новый</button>
+                <button type="button" className="m-btn dark sm" style={{ width: "100%" }} onClick={() => demoLogin("rider")} disabled={pending}>Курьер</button>
+                <button type="button" className="m-btn dark sm" style={{ width: "100%" }} onClick={() => demoLogin("debtor")} disabled={pending}>С долгом</button>
+                <button type="button" className="m-btn dark sm" style={{ width: "100%" }} onClick={() => demoLogin("guest")} disabled={pending}>Новый</button>
               </div>
             </div>
           )}
@@ -134,7 +134,7 @@ export function LoginFlow({ demo }: { demo: boolean }) {
             }}
           />
           {error && <div className="m-error" role="alert">{error}</div>}
-          <button className="m-btn green" disabled={pending || code.length !== 4}>{pending ? "Проверяем…" : "Войти"}</button>
+          <button className="m-btn" disabled={pending || code.length !== 4}>{pending ? "Проверяем…" : "Войти"}</button>
           <button type="button" className="m-link" disabled={resendIn > 0 || pending} onClick={send} style={{ alignSelf: "center", opacity: resendIn > 0 ? 0.5 : 1 }}>
             {resendIn > 0 ? `Отправить ещё раз через ${resendIn} с` : "Отправить код ещё раз"}
           </button>
@@ -156,7 +156,7 @@ export function LoginFlow({ demo }: { demo: boolean }) {
             Согласен на обработку персональных данных и получение уведомлений об аренде
           </label>
           {error && <div className="m-error" role="alert">{error}</div>}
-          <button className="m-btn green" disabled={pending || name.trim().length < 2 || !consent}>{pending ? "Создаём…" : "Продолжить"}</button>
+          <button className="m-btn" disabled={pending || name.trim().length < 2 || !consent}>{pending ? "Создаём…" : "Продолжить"}</button>
         </form>
       )}
     </div>

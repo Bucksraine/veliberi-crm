@@ -3,12 +3,14 @@ import { db } from "./db";
 import { addDays } from "./dates";
 import { rub } from "./money";
 import type { DebtRow } from "./billing";
+import { BREAKDOWN_KINDS } from "./rider";
 import type { Notice } from "@/components/Notifications";
 
 /** Колокольчик: курьеры, сообщившие об оплате, ошибки бота за сутки и тяжёлые долги. */
 export async function notices(debts: DebtRow[], now = new Date()): Promise<Notice[]> {
-  const [requests, claimed, failed] = await Promise.all([
-    db.rentalRequest.findMany({ where: { status: "NEW" }, include: { client: true, point: true, tariff: true }, orderBy: { createdAt: "desc" }, take: 10 }),
+  const [tickets, alarms, claimed, failed] = await Promise.all([
+    db.serviceTicket.findMany({ where: { status: { in: ["NEW", "IN_PROGRESS"] } }, include: { client: true, bike: true }, orderBy: { createdAt: "desc" }, take: 10 }),
+    db.bike.findMany({ where: { guard: true, guardAlarmAt: { gte: addDays(now, -1) } }, select: { code: true, guardAlarmAt: true } }),
     db.charge.findMany({
       where: { claimedAt: { not: null }, paidAt: null },
       include: { contract: { include: { client: true, bike: true } } },
@@ -17,13 +19,10 @@ export async function notices(debts: DebtRow[], now = new Date()): Promise<Notic
     }),
     db.botMessage.count({ where: { status: "FAILED", createdAt: { gte: addDays(now, -1) } } }),
   ]);
-  const out: Notice[] = requests.map((r) => ({
-    id: `req-${r.id}`,
-    href: `/contracts/new?client=${r.clientId}`,
-    title: `Заявка из приложения: ${r.client.fullName}`,
-    text: `${r.point.name} · ${r.tariff.name} · ${r.client.phone}`,
-    tone: "green" as const,
-  }));
+  const out: Notice[] = [
+    ...alarms.map((b) => ({ id: `alarm-${b.code}`, href: `/bikes/${b.code}`, title: `Тревога: ${b.code} сдвинулся на охране`, text: "Проверьте, где байк, и свяжитесь с курьером", tone: "red" as const })),
+    ...tickets.map((t) => ({ id: `ticket-${t.id}`, href: `/bikes/${t.bike.code}`, title: `Поломка ${t.bike.code}: ${BREAKDOWN_KINDS[t.kind] ?? t.kind}`, text: `${t.client.fullName} · ${t.client.phone}`, tone: "amber" as const })),
+  ];
   out.push(...claimed.map((c) => ({
     id: `claim-${c.id}`,
     href: "/payments",

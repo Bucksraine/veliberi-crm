@@ -3,17 +3,18 @@
 import { useState, useTransition } from "react";
 import { updateBotSettingsAction, updateCompanyAction } from "../actions";
 
-export function SettingsForms({ payInstructions, requisites, city }: { payInstructions: string; requisites: string; city: string }) {
+export function SettingsForms({ payInstructions, requisites, city, hotline }: { payInstructions: string; requisites: string; city: string; hotline: string }) {
   const [pay, setPay] = useState(payInstructions);
   const [req, setReq] = useState(requisites);
   const [c, setC] = useState(city);
+  const [hl, setHl] = useState(hotline);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [pending, start] = useTransition();
 
   const save = (e: React.FormEvent) => {
     e.preventDefault();
     start(async () => {
-      const [a, b] = await Promise.all([updateBotSettingsAction({ payInstructions: pay }), updateCompanyAction({ requisites: req, city: c })]);
+      const [a, b] = await Promise.all([updateBotSettingsAction({ payInstructions: pay }), updateCompanyAction({ requisites: req, city: c, hotline: hl })]);
       const err = [a, b].find((r) => !r.ok);
       setMsg(err && !err.ok ? { ok: false, text: err.fields ? Object.values(err.fields)[0] : err.error } : { ok: true, text: "Сохранено" });
     });
@@ -32,6 +33,10 @@ export function SettingsForms({ payInstructions, requisites, city }: { payInstru
       <div className="field">
         <label htmlFor="city">Город договора</label>
         <input id="city" className="input" value={c} onChange={(e) => setC(e.target.value)} />
+      </div>
+      <div className="field">
+        <label htmlFor="hotline">Горячая линия для курьеров</label>
+        <input id="hotline" className="input" type="tel" value={hl} onChange={(e) => setHl(e.target.value)} placeholder="8 800 000-00-00" />
       </div>
       <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
         <button className="btn btn-dark" disabled={pending}>{pending ? "Сохраняем…" : "Сохранить"}</button>

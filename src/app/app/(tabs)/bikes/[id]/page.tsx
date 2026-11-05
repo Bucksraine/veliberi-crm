@@ -1,23 +1,22 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Clock, MapPin, Navigation, Phone } from "lucide-react";
 import { db } from "@/lib/db";
-import { requireCourier } from "@/lib/courier";
-import { RequestForm } from "./RequestForm";
+import { companySettings } from "@/lib/settings";
+import { periodWords } from "@/lib/billing-words";
+import { rub } from "@/lib/money";
 
-type Params = { params: Promise<{ id: string }>; searchParams: Promise<{ point?: string }> };
+type Params = { params: Promise<{ id: string }> };
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const m = await db.bikeModel.findUnique({ where: { id: Number((await params).id) || 0 } });
-  return { title: m?.name ?? "Велосипед" };
+  return { title: m?.name ?? "Электробайк" };
 }
 
-export default async function BikeModelPage({ params, searchParams }: Params) {
-  const me = await requireCourier();
+export default async function BikeModelPage({ params }: Params) {
   const id = Number((await params).id);
-  const { point } = await searchParams;
-  const [m, tariffs, points, activeRequest, activeContract] = await Promise.all([
+  const [m, tariffs, points, company] = await Promise.all([
     db.bikeModel.findUnique({ where: { id: Number.isInteger(id) ? id : 0 } }),
     db.tariff.findMany({ where: { active: true }, orderBy: { sortOrder: "asc" } }),
     db.rentalPoint.findMany({
@@ -25,15 +24,14 @@ export default async function BikeModelPage({ params, searchParams }: Params) {
       orderBy: { sortOrder: "asc" },
       include: { _count: { select: { bikes: { where: { status: "STOCK", bikeModelId: Number.isInteger(id) ? id : 0 } } } } },
     }),
-    db.rentalRequest.findFirst({ where: { clientId: me.id, status: "NEW" } }),
-    db.contract.findFirst({ where: { clientId: me.id, status: "ACTIVE" } }),
+    companySettings(),
   ]);
   if (!m) notFound();
 
   const specs = [
-    ["Максимальная скорость", `${m.speedKmh} км/ч`],
     ["Запас хода", `до ${m.rangeKm} км`],
-    ["Батарея", m.battery],
+    ["Скорость", `${m.speedKmh} км/ч`],
+    ["Аккумулятор", m.battery],
     ["Мотор", `${m.motorW} Вт`],
     ["Вес", `${m.weightKg} кг`],
     ["Нагрузка", `до ${m.maxLoadKg} кг`],
@@ -41,36 +39,66 @@ export default async function BikeModelPage({ params, searchParams }: Params) {
 
   return (
     <>
-      <header className="m-top" style={{ paddingBottom: 18 }}>
-        <Link href={`/app/bikes${point ? `?point=${point}` : ""}`} className="m-icon-btn" aria-label="Назад"><ArrowLeft size={20} aria-hidden /></Link>
-        <div>
-          <span className="hint">{m.tagline}</span>
-          <h1>{m.name}</h1>
+      <header className="m-head">
+        <div className="m-head-row">
+          <Link href="/app/bikes" className="m-back" aria-label="Назад"><ArrowLeft size={20} aria-hidden /></Link>
         </div>
+        <span className="over">{m.tagline}</span>
+        <h1>{m.name}</h1>
       </header>
       <div className="m-body">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img className="m-bike-img" src={m.image} alt={m.name} style={{ background: "#fff", border: "1px solid var(--border)" }} />
-        <section className="m-card" aria-label="Характеристики">
-          <b style={{ fontSize: 16 }}>Характеристики</b>
-          <div className="m-specs">
-            {specs.map(([k, v]) => (
-              <div key={k} className="m-stat"><span>{k}</span><b style={{ fontSize: 15 }}>{v}</b></div>
-            ))}
-          </div>
-        </section>
-        {activeContract ? (
-          <div className="m-banner ok"><div className="t"><div><b>У вас уже есть байк</b><span>Он на главном экране.</span></div></div></div>
-        ) : activeRequest ? (
-          <div className="m-banner ok"><div className="t"><div><b>Заявка уже отправлена</b><span>Менеджер свяжется с вами. Статус — на главном экране.</span></div></div></div>
-        ) : (
-          <RequestForm
-            modelId={m.id}
-            tariffs={tariffs.map((t) => ({ id: t.id, name: t.name, price: t.price, code: t.code }))}
-            points={points.map((p) => ({ id: p.id, name: p.name, address: p.address, free: p._count.bikes }))}
-            initialPoint={Number(point) || undefined}
-          />
-        )}
+        <div className="m-photo-stage">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img className="m-photo" src={m.image} alt={m.name} />
+        </div>
+
+        <div className="m-specs">
+          {specs.map(([k, v]) => (
+            <div key={k} className="m-spec"><span>{k}</span><b>{v}</b></div>
+          ))}
+        </div>
+
+        <div className="m-card">
+          <b style={{ fontSize: 18 }}>В комплекте</b>
+          <span className="m-sub" style={{ color: "var(--a-text)" }}>Электробайк, 2 аккумулятора, зарядное устройство</span>
+        </div>
+
+        <h2 className="m-section-title">Тарифы</h2>
+        <div className="m-card tight">
+          {tariffs.map((t) => (
+            <div key={t.id} className="m-item">
+              <span className="grow"><b>{t.name}</b><span>{periodWords(t.code).per}</span></span>
+              <b style={{ fontSize: 20 }}>{rub(t.price)}</b>
+            </div>
+          ))}
+        </div>
+
+        <h2 className="m-section-title">Где взять</h2>
+        <span className="m-sub" style={{ padding: "0 4px" }}>Без записи — приезжайте в часы работы с паспортом.</span>
+        <div className="m-card tight">
+          {points.map((p) => (
+            <div key={p.id} className="m-item" style={{ alignItems: "flex-start" }}>
+              <span className="m-ico green"><MapPin size={20} aria-hidden /></span>
+              <span className="grow">
+                <b>{p.name.replace(/^Велибери ·\s*/, "")}</b>
+                <span>{p.address}</span>
+                <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                  <Clock size={13} aria-hidden /> {p.hours}{p._count.bikes ? ` · свободно ${p._count.bikes}` : " · уточните наличие"}
+                </span>
+                <span style={{ display: "flex", gap: 8, marginTop: 10 }}>
+                  <a className="m-btn sm" href={`https://yandex.ru/maps/?rtext=~${p.lat},${p.lng}&rtt=auto`} target="_blank" rel="noreferrer">
+                    <Navigation size={16} aria-hidden /> Маршрут
+                  </a>
+                  {(p.phone || company.hotline) && (
+                    <a className="m-btn sm dark" href={`tel:${(p.phone || company.hotline).replace(/[^\d+]/g, "")}`}>
+                      <Phone size={16} aria-hidden /> Позвонить
+                    </a>
+                  )}
+                </span>
+              </span>
+            </div>
+          ))}
+        </div>
       </div>
     </>
   );

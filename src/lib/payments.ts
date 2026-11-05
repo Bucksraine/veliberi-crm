@@ -7,16 +7,23 @@ import { getBotSettings } from "./bot/reminders";
 import { sendToClient } from "./bot/send";
 
 /**
- * Платёжный провайдер. Сейчас — тестовый банк: платёж подтверждается на странице-заглушке,
- * сохранённая карта списывается всегда успешно. Боевой провайдер (ЮKassa / T-Bank / CloudPayments)
- * реализует те же три метода: создать платёж со ссылкой на оплату, списать по сохранённой карте,
- * принять уведомление (webhook) о результате.
+ * Платёжный провайдер. Сейчас — тестовый банк: платёж и привязка карты подтверждаются на
+ * странице-заглушке, списание по сохранённой карте всегда успешно. Боевой провайдер
+ * (ЮKassa / T-Bank / CloudPayments) реализует то же: платёж со ссылкой на банк, привязку карты
+ * (токен), списание по токену и уведомление (webhook) о результате.
  */
 export const PAYMENT_PROVIDER = { name: "Тестовый банк", demo: true };
 
-async function chargeSavedCard(_token: string, _amount: number): Promise<{ ok: boolean; error?: string }> {
+async function chargeByToken(_token: string, _amount: number): Promise<{ ok: boolean; error?: string }> {
   return { ok: true };
 }
+
+/** Тестовые карты для привязки в демо — вместо ввода номера карты. */
+export const DEMO_CARDS = [
+  { brand: "visa", last4: "4242", expMonth: 12, expYear: 2028 },
+  { brand: "mastercard", last4: "4444", expMonth: 8, expYear: 2029 },
+  { brand: "mir", last4: "2201", expMonth: 3, expYear: 2030 },
+] as const;
 
 export type Account = Awaited<ReturnType<typeof courierAccount>>;
 
@@ -54,6 +61,10 @@ export async function courierAccount(clientId: number, now = new Date()) {
   return { contract, open, debt, debtDays, payNow, payNowCharges, payingAhead: !dueNow.length, next, nextDue, blockAt, blockAfterDays: settings.blockAfterDays };
 }
 
+export async function clientCards(clientId: number) {
+  return db.paymentCard.findMany({ where: { clientId }, orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }] });
+}
+
 /** Распределение суммы по открытым начислениям всех договоров клиента — от старых к новым. */
 export async function payClientDebt(clientId: number, amount: number, method: string, by: string) {
   const open = await db.charge.findMany({ where: { paidAt: null, contract: { clientId } }, orderBy: { dueAt: "asc" } });
@@ -74,42 +85,84 @@ export async function payClientDebt(clientId: number, amount: number, method: st
   return amount - left;
 }
 
-/** Платёж из приложения на сумму «к оплате сейчас». Возвращает адрес страницы банка. */
-export async function createPaymentIntent(clientId: number, method: "sbp" | "card" | "saved_card", saveCard: boolean) {
+/**
+ * Оплата из приложения на сумму «к оплате сейчас».
+ * Сохранённой картой — списываем сразу; по СБП — уводим на страницу банка.
+ */
+export async function createPaymentIntent(clientId: number, pay: { method: "sbp" } | { method: "card"; cardId: number }) {
   const { payNow } = await courierAccount(clientId);
   if (payNow <= 0) throw new DomainError("Сейчас нечего оплачивать");
-  const client = await db.client.findUniqueOrThrow({ where: { id: clientId } });
-  if (method === "saved_card" && !client.cardToken) throw new DomainError("Сохранённой карты нет");
-  const intent = await db.paymentIntent.create({ data: { clientId, amount: payNow, method, saveCard: method === "card" && saveCard } });
-  if (method === "saved_card") {
+  if (pay.method === "card") {
+    const card = await db.paymentCard.findFirst({ where: { id: pay.cardId, clientId } });
+    if (!card) throw new DomainError("Карта не найдена");
+    const intent = await db.paymentIntent.create({ data: { clientId, amount: payNow, method: "card", cardId: card.id } });
     await confirmPaymentIntent(intent.id, clientId);
     return { id: intent.id, redirect: `/app/checkout/done?id=${intent.id}` };
   }
+  const intent = await db.paymentIntent.create({ data: { clientId, amount: payNow, method: "sbp" } });
   return { id: intent.id, redirect: `/app/checkout?id=${intent.id}` };
 }
 
-/** Подтверждение от банка: проводим оплату по начислениям, при необходимости сохраняем карту. */
-export async function confirmPaymentIntent(id: string, clientId: number) {
+/** Привязка новой карты: страница банка, после подтверждения — карта в списке курьера. */
+export async function createBindIntent(clientId: number, returnTo: string) {
+  const safeReturn = returnTo.startsWith("/app") ? returnTo : "/app/pay";
+  const intent = await db.paymentIntent.create({ data: { clientId, amount: 0, method: "bind", returnTo: safeReturn } });
+  return { id: intent.id, redirect: `/app/checkout?id=${intent.id}` };
+}
+
+/** Подтверждение от банка. Для оплаты — проводим по начислениям; для привязки — сохраняем карту. */
+export async function confirmPaymentIntent(id: string, clientId: number, demoCardIndex = 0) {
   const intent = await db.paymentIntent.findUnique({ where: { id } });
   if (!intent || intent.clientId !== clientId) throw new DomainError("Платёж не найден");
   if (intent.status === "SUCCEEDED") return intent;
-  if (intent.status !== "PENDING") throw new DomainError("Платёж отменён");
-  if (intent.method === "saved_card") {
-    const client = await db.client.findUniqueOrThrow({ where: { id: clientId } });
-    const res = await chargeSavedCard(client.cardToken ?? "", intent.amount);
-    if (!res.ok) throw new DomainError(res.error ?? "Банк отклонил списание");
+  if (intent.status !== "PENDING") throw new DomainError("Операция отменена");
+
+  if (intent.method === "bind") {
+    const demo = DEMO_CARDS[demoCardIndex] ?? DEMO_CARDS[0];
+    const hasCards = (await db.paymentCard.count({ where: { clientId } })) > 0;
+    const card = await db.paymentCard.create({
+      data: { clientId, token: `demo_${intent.id}`, brand: demo.brand, last4: demo.last4, expMonth: demo.expMonth, expYear: demo.expYear, isDefault: !hasCards },
+    });
+    return db.paymentIntent.update({ where: { id }, data: { status: "SUCCEEDED", paidAt: new Date(), cardId: card.id } });
+  }
+
+  if (intent.method === "card") {
+    const card = await db.paymentCard.findFirst({ where: { id: intent.cardId ?? 0, clientId } });
+    if (!card) throw new DomainError("Карта не найдена");
+    const res = await chargeByToken(card.token, intent.amount);
+    if (!res.ok) {
+      await db.paymentIntent.update({ where: { id }, data: { status: "CANCELED" } });
+      throw new DomainError(res.error ?? "Банк отклонил списание. Попробуйте другую карту или СБП.");
+    }
   }
   // Сумма могла измениться, пока курьер был на странице банка — проводим не больше открытого долга.
-  const methodName = intent.method === "sbp" ? "sbp" : "card";
-  await payClientDebt(clientId, intent.amount, methodName, "Приложение");
-  if (intent.saveCard) {
-    await db.client.update({ where: { id: clientId }, data: { cardToken: `demo_${intent.id}`, cardMask: "•••• 4242", autopay: true } });
-  }
+  await payClientDebt(clientId, intent.amount, intent.method === "sbp" ? "sbp" : "card", "Приложение");
   return db.paymentIntent.update({ where: { id }, data: { status: "SUCCEEDED", paidAt: new Date() } });
 }
 
 export async function cancelPaymentIntent(id: string, clientId: number) {
+  const intent = await db.paymentIntent.findFirst({ where: { id, clientId } });
   await db.paymentIntent.updateMany({ where: { id, clientId, status: "PENDING" }, data: { status: "CANCELED" } });
+  return intent?.method === "bind" ? intent.returnTo : "/app/pay";
+}
+
+export async function setDefaultCard(clientId: number, cardId: number) {
+  const card = await db.paymentCard.findFirst({ where: { id: cardId, clientId } });
+  if (!card) throw new DomainError("Карта не найдена");
+  await db.$transaction([
+    db.paymentCard.updateMany({ where: { clientId }, data: { isDefault: false } }),
+    db.paymentCard.update({ where: { id: cardId }, data: { isDefault: true } }),
+  ]);
+}
+
+/** Удаление карты. Основной становится следующая; без карт автоплатёж выключается. */
+export async function removeCard(clientId: number, cardId: number) {
+  const card = await db.paymentCard.findFirst({ where: { id: cardId, clientId } });
+  if (!card) throw new DomainError("Карта не найдена");
+  await db.paymentCard.delete({ where: { id: cardId } });
+  const rest = await clientCards(clientId);
+  if (!rest.length) await db.client.update({ where: { id: clientId }, data: { autopay: false } });
+  else if (card.isDefault) await db.paymentCard.update({ where: { id: rest[0].id }, data: { isDefault: true } });
 }
 
 /**
@@ -158,28 +211,30 @@ export async function syncAllLocks(now = new Date()) {
   for (const b of bikes) await syncLock(b.id, now);
 }
 
-/** Автоплатёж: в день оплаты и при просрочке списываем с сохранённой карты, один раз в сутки. */
+/** Автоплатёж: в день оплаты и при просрочке списываем с основной карты, один раз в сутки. */
 export async function runAutopay(now = new Date()) {
   const today = startOfDay(now);
   const clients = await db.client.findMany({
-    where: { autopay: true, cardToken: { not: null }, contracts: { some: { charges: { some: { paidAt: null, dueAt: { lte: today } } } } } },
+    where: { autopay: true, cards: { some: { isDefault: true } }, contracts: { some: { charges: { some: { paidAt: null, dueAt: { lte: today } } } } } },
+    include: { cards: { where: { isDefault: true } } },
   });
   let paid = 0;
   for (const c of clients) {
     if (await db.paymentIntent.findFirst({ where: { clientId: c.id, method: "autopay", createdAt: { gte: today } } })) continue;
+    const card = c.cards[0];
     const due = await db.charge.findMany({ where: { paidAt: null, dueAt: { lte: today }, contract: { clientId: c.id } } });
     const amount = due.reduce((s, ch) => s + ch.amount - ch.paid, 0);
     if (amount <= 0) continue;
-    const intent = await db.paymentIntent.create({ data: { clientId: c.id, amount, method: "autopay" } });
-    const res = await chargeSavedCard(c.cardToken!, amount);
+    const intent = await db.paymentIntent.create({ data: { clientId: c.id, amount, method: "autopay", cardId: card.id } });
+    const res = await chargeByToken(card.token, amount);
     if (!res.ok) {
       await db.paymentIntent.update({ where: { id: intent.id }, data: { status: "CANCELED" } });
-      await sendToClient({ clientId: c.id, kind: "autopay", text: `Не удалось списать ${rub(amount)} с карты ${c.cardMask ?? ""}. Оплатите в приложении.`, now });
+      await sendToClient({ clientId: c.id, kind: "autopay", text: `Не удалось списать ${rub(amount)} с карты •••• ${card.last4}. Оплатите в приложении.`, now });
       continue;
     }
     await payClientDebt(c.id, amount, "autopay", "Автоплатёж");
     await db.paymentIntent.update({ where: { id: intent.id }, data: { status: "SUCCEEDED", paidAt: now } });
-    await sendToClient({ clientId: c.id, kind: "autopay", text: `Списали ${rub(amount)} с карты ${c.cardMask ?? ""} за аренду. Спасибо!`, now });
+    await sendToClient({ clientId: c.id, kind: "autopay", text: `Списали ${rub(amount)} с карты •••• ${card.last4} за аренду. Спасибо!`, now });
     paid++;
   }
   return paid;

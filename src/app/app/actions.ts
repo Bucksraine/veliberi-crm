@@ -15,8 +15,9 @@ import {
   startCourierSession,
   verifyLoginCode,
 } from "@/lib/courier";
-import { cancelPaymentIntent, confirmPaymentIntent, createPaymentIntent } from "@/lib/payments";
+import { cancelPaymentIntent, confirmPaymentIntent, createBindIntent, createPaymentIntent, removeCard, setDefaultCard } from "@/lib/payments";
 import { isDemo } from "@/lib/demo";
+import { reportBreakdown, setGuard } from "@/lib/rider";
 import { normalizeTgUsername, TG_USERNAME_RE } from "@/lib/format";
 
 export type AppResult<T = unknown> = { ok: true; data?: T } | { ok: false; error: string; fields?: Record<string, string> };
@@ -93,25 +94,40 @@ export async function logoutAction() {
   redirect("/app/login");
 }
 
-// ── Оплата ────────────────────────────────────────────
+// ── Оплата и карты ────────────────────────────────────
 
-export async function startPaymentAction(method: "sbp" | "card" | "saved_card", saveCard: boolean): Promise<AppResult<{ redirect: string }>> {
+/** Оплатить «к оплате сейчас»: картой из списка (сразу) или по СБП (через банк). */
+export async function startPaymentAction(pay: { method: "sbp" } | { method: "card"; cardId: number }): Promise<AppResult<{ redirect: string }>> {
   const me = await requireCourier();
   try {
-    const res = await createPaymentIntent(me.id, z.enum(["sbp", "card", "saved_card"]).parse(method), !!saveCard);
-    revalidatePath("/app", "layout");
+    const p = z
+      .discriminatedUnion("method", [z.object({ method: z.literal("sbp") }), z.object({ method: z.literal("card"), cardId: z.number().int().positive() })])
+      .parse(pay);
+    const res = await createPaymentIntent(me.id, p);
+    revalidatePath("/", "layout");
     return { ok: true, data: { redirect: res.redirect } };
   } catch (e) {
     return fail(e);
   }
 }
 
-export async function confirmBankAction(id: string): Promise<AppResult> {
+/** Добавить карту: уводим на страницу банка, после привязки возвращаем туда, откуда пришли. */
+export async function addCardAction(returnTo: string): Promise<AppResult<{ redirect: string }>> {
   const me = await requireCourier();
   try {
-    await confirmPaymentIntent(id, me.id);
+    const res = await createBindIntent(me.id, returnTo);
+    return { ok: true, data: { redirect: res.redirect } };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function confirmBankAction(id: string, demoCard = 0): Promise<AppResult<{ redirect: string }>> {
+  const me = await requireCourier();
+  try {
+    const intent = await confirmPaymentIntent(id, me.id, demoCard);
     revalidatePath("/", "layout");
-    return { ok: true };
+    return { ok: true, data: { redirect: intent.method === "bind" ? `${intent.returnTo}${intent.returnTo.includes("?") ? "&" : "?"}card=added` : `/app/checkout/done?id=${id}` } };
   } catch (e) {
     return fail(e);
   }
@@ -119,21 +135,35 @@ export async function confirmBankAction(id: string): Promise<AppResult> {
 
 export async function cancelBankAction(id: string) {
   const me = await requireCourier();
-  await cancelPaymentIntent(id, me.id);
-  redirect("/app/pay");
+  redirect(await cancelPaymentIntent(id, me.id));
+}
+
+export async function setDefaultCardAction(cardId: number): Promise<AppResult> {
+  const me = await requireCourier();
+  try {
+    await setDefaultCard(me.id, cardId);
+    revalidatePath("/app", "layout");
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function removeCardAction(cardId: number): Promise<AppResult> {
+  const me = await requireCourier();
+  try {
+    await removeCard(me.id, cardId);
+    revalidatePath("/app", "layout");
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
 }
 
 export async function setAutopayAction(on: boolean): Promise<AppResult> {
   const me = await requireCourier();
-  if (on && !me.cardToken) return { ok: false, error: "Сначала оплатите картой с галочкой «Сохранить карту»" };
+  if (on && !(await db.paymentCard.count({ where: { clientId: me.id } }))) return { ok: false, error: "Добавьте карту — с неё будет списываться оплата" };
   await db.client.update({ where: { id: me.id }, data: { autopay: on } });
-  revalidatePath("/app", "layout");
-  return { ok: true };
-}
-
-export async function removeCardAction(): Promise<AppResult> {
-  const me = await requireCourier();
-  await db.client.update({ where: { id: me.id }, data: { cardToken: null, cardMask: null, autopay: false } });
   revalidatePath("/app", "layout");
   return { ok: true };
 }
@@ -189,23 +219,13 @@ export async function saveProfileAction(input: z.input<typeof profileSchema>): P
   }
 }
 
-// ── Заявка на аренду ──────────────────────────────────
 
-export async function createRequestAction(input: { pointId: number; modelId?: number; tariffId: number; comment?: string }): Promise<AppResult> {
+// ── Охрана и поломка ──────────────────────────────────
+
+export async function setGuardAction(on: boolean): Promise<AppResult> {
   const me = await requireCourier();
   try {
-    const d = z
-      .object({
-        pointId: z.number().int().positive({ message: "Выберите точку" }),
-        modelId: z.number().int().positive().optional(),
-        tariffId: z.number().int().positive({ message: "Выберите тариф" }),
-        comment: z.string().trim().max(500).default(""),
-      })
-      .parse(input);
-    if (await db.rentalRequest.findFirst({ where: { clientId: me.id, status: "NEW" } })) {
-      return { ok: false, error: "У вас уже есть заявка — мы скоро свяжемся" };
-    }
-    await db.rentalRequest.create({ data: { clientId: me.id, ...d } });
+    await setGuard(me.id, on);
     revalidatePath("/", "layout");
     return { ok: true };
   } catch (e) {
@@ -213,9 +233,13 @@ export async function createRequestAction(input: { pointId: number; modelId?: nu
   }
 }
 
-export async function cancelRequestAction(id: number): Promise<AppResult> {
+export async function reportBreakdownAction(kind: string, comment: string): Promise<AppResult> {
   const me = await requireCourier();
-  await db.rentalRequest.updateMany({ where: { id, clientId: me.id, status: "NEW" }, data: { status: "CANCELED" } });
-  revalidatePath("/", "layout");
-  return { ok: true };
+  try {
+    await reportBreakdown(me.id, kind, z.string().trim().max(500).parse(comment ?? ""));
+    revalidatePath("/", "layout");
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
 }

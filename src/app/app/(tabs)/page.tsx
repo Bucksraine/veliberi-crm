@@ -1,13 +1,14 @@
 import Link from "next/link";
-import { AlertTriangle, BatteryMedium, ChevronRight, Clock, FileText, Lock, MapPin, Navigation, Send, ShieldCheck, Zap } from "lucide-react";
-import { botLink } from "@/lib/bot/messages";
+import { BatteryWarning, ChevronRight, Clock, FileText, LifeBuoy, MapPin, Navigation, Phone, Satellite, ShieldCheck, Wrench } from "lucide-react";
 import { db } from "@/lib/db";
 import { requireCourier } from "@/lib/courier";
 import { courierAccount } from "@/lib/payments";
+import { companySettings } from "@/lib/settings";
+import { BREAKDOWN_KINDS, rangeKm } from "@/lib/rider";
 import { agoText, daysText, fmtDayMonthLong } from "@/lib/dates";
 import { rub } from "@/lib/money";
 import { AppMap, type AppMarker } from "../AppMap";
-import { PayLink } from "./PayLink";
+import { GuardButton } from "./GuardButton";
 
 const firstName = (n: string) => {
   const p = n.trim().split(/\s+/);
@@ -27,185 +28,218 @@ function hoursLeft(d: Date) {
   return Math.max(0, Math.ceil((d.getTime() - Date.now()) / 3600_000));
 }
 
-/** Курьер с арендой: байк на карте, состояние оплаты, блокировка. */
+function MapButtons() {
+  return (
+    <div className="m-map-btns">
+      <Link href="/app/profile" className="m-fab logo" aria-label="Профиль">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/brand/logo.svg" alt="Велибери" />
+      </Link>
+      <Link href="/app/help" className="m-fab" aria-label="Помощь">
+        <LifeBuoy size={22} aria-hidden />
+      </Link>
+    </div>
+  );
+}
+
+/** Курьер с арендой — как экран аренды в самокатах: карта, шторка с байком, действия, оплата. */
 async function RiderHome({ me, acc }: { me: Me; acc: Acc }) {
   const c = acc.contract!;
   const bike = c.bike;
-  const locked = bike.locked;
-  const markers: AppMarker[] = [{ lat: bike.lat, lng: bike.lng, label: bike.code, kind: locked ? "bike-locked" : acc.debt ? "bike-debt" : "bike" }];
+  const [ticket, card] = await Promise.all([
+    db.serviceTicket.findFirst({ where: { clientId: me.id, status: { in: ["NEW", "IN_PROGRESS"] } }, orderBy: { createdAt: "desc" } }),
+    db.paymentCard.findFirst({ where: { clientId: me.id, isDefault: true } }),
+  ]);
+  const km = rangeKm(bike.battery, bike.bikeModel?.rangeKm);
+  const cell = bike.battery < 15 ? "crit" : bike.battery < 35 ? "low" : "";
+  const alarm = bike.guard && bike.guardAlarmAt && Date.now() - bike.guardAlarmAt.getTime() < 3600_000;
+  const markers: AppMarker[] = [{ lat: bike.lat, lng: bike.lng, label: bike.code, kind: bike.locked ? "bike-locked" : acc.debt ? "bike-debt" : "bike" }];
 
   return (
     <>
-      <header className="m-top">
-        <div className="m-top-row">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img className="logo" src="/logo.png" alt="Велибери" />
-          <a className="m-icon-btn" href={botLink(me.botLinkCode)} target="_blank" rel="noreferrer" aria-label="Написать в Telegram"><Send size={20} aria-hidden /></a>
-        </div>
-        <div>
-          <span className="hint">Привет, {firstName(me.fullName)}</span>
-          <h1>Ваш байк {bike.code}</h1>
-        </div>
-      </header>
+      <div className="m-hero-map">
+        <AppMap markers={markers} />
+        <MapButtons />
+      </div>
 
-      <div className="m-body">
-        {locked ? (
-          <div className="m-banner danger" role="alert">
-            <div className="t">
-              <Lock size={24} aria-hidden style={{ flex: "0 0 auto" }} />
-              <div>
-                <b>Запуск заблокирован</b>
-                <span>Долг {rub(acc.debt)} · просрочка {daysText(acc.debtDays)}. Оплатите — байк разблокируется сразу.</span>
-              </div>
-            </div>
-            <PayLink className="m-btn white">Оплатить {rub(acc.payNow)}</PayLink>
-          </div>
+      <div className="m-sheet">
+        {alarm ? (
+          <div className="m-strip red" role="alert"><span>Тревога: байк сдвинулся на охране</span></div>
+        ) : bike.locked ? (
+          <div className="m-strip red" role="alert"><span>Запуск заблокирован</span><span>долг {rub(acc.debt)}</span></div>
         ) : acc.debt > 0 ? (
-          <div className="m-banner warn" role="alert">
-            <div className="t">
-              <AlertTriangle size={24} aria-hidden style={{ flex: "0 0 auto" }} />
-              <div>
-                <b>Просрочка {daysText(acc.debtDays)} · {rub(acc.debt)}</b>
-                <span>
-                  {acc.blockAt && acc.blockAt > new Date()
-                    ? `Через ${hoursLeft(acc.blockAt)} ч запуск байка будет заблокирован.`
-                    : "Байк будет заблокирован при следующей остановке."}
-                </span>
-              </div>
-            </div>
-            <PayLink className="m-btn">Погасить {rub(acc.payNow)}</PayLink>
+          <div className="m-strip amber" role="alert">
+            <span>Аренда просрочена</span>
+            <span>{acc.blockAt && acc.blockAt > new Date() ? `блок через ${hoursLeft(acc.blockAt)} ч` : daysText(acc.debtDays)}</span>
           </div>
-        ) : (
-          <div className="m-banner ok">
-            <div className="t">
-              <ShieldCheck size={24} aria-hidden style={{ flex: "0 0 auto" }} />
-              <div>
-                <b>Всё оплачено</b>
-                <span>
-                  {acc.nextDue ? `Следующий платёж ${rub(acc.nextDue.amount)} — ${fmtDayMonthLong(acc.nextDue.date)}.` : ""}
-                  {me.autopay && me.cardMask ? ` Спишем автоматически с карты ${me.cardMask}.` : ""}
-                </span>
-              </div>
+        ) : null}
+
+        <div className="m-body" style={{ paddingTop: 16 }}>
+          <div className="m-row" style={{ alignItems: "flex-start" }}>
+            <div style={{ minWidth: 0 }}>
+              <div className="m-sub">Привет, {firstName(me.fullName)}</div>
+              <div style={{ fontSize: 28, fontWeight: 800, letterSpacing: -0.6, lineHeight: 1.15 }}>{bike.bikeModel?.name ?? "Электробайк"}</div>
             </div>
+            <span className="m-plate">{bike.code}</span>
+          </div>
+
+          <div className="m-row" style={{ flexWrap: "wrap", justifyContent: "flex-start", gap: 14 }}>
+            <span className="m-battery">
+              <span className={`cell ${cell}`}><i style={{ width: `${bike.battery}%` }} /><b>{bike.battery}%</b></span>
+              ~{km} км
+            </span>
+            <span style={{ flex: 1 }} />
+            {bike.guard && <span className="m-pill green"><ShieldCheck size={14} aria-hidden /> охрана</span>}
+            <span className="m-pill"><Satellite size={14} aria-hidden /> {agoText(bike.gpsUpdatedAt).replace(" назад", "")}</span>
+          </div>
+
+          <div className="m-photo-stage">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img className="m-photo" src={bike.bikeModel?.image ?? "/bikes/moped.png"} alt={bike.bikeModel?.name ?? "Электробайк"} />
+          </div>
+
+          {bike.battery < 25 && (
+            <div className="m-card raised" style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 14 }}>
+              <span className="m-ico amber"><BatteryWarning size={22} aria-hidden /></span>
+              <span className="m-sub" style={{ color: "var(--a-text)" }}>Заряда хватит примерно на {km} км. Поставьте второй аккумулятор из комплекта.</span>
+            </div>
+          )}
+
+          <div className="m-actions" style={{ gridAutoFlow: "row", gridTemplateColumns: "repeat(3, minmax(0, 1fr))" }}>
+            <GuardButton on={bike.guard} disabled={bike.locked} />
+            <Link href="/app/breakdown" className={`m-action${ticket ? " warn" : ""}`}>
+              <Wrench size={26} aria-hidden />
+              {ticket ? "Ремонт" : "Поломка"}
+            </Link>
+            <Link href="/app/help" className="m-action">
+              <LifeBuoy size={26} aria-hidden />
+              Помощь
+            </Link>
+          </div>
+
+          {ticket && (
+            <div className="m-card raised" style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+              <span className="m-ico amber"><Wrench size={20} aria-hidden /></span>
+              <span style={{ flex: 1 }}>
+                <b style={{ display: "block" }}>Заявка на ремонт принята</b>
+                <span className="m-sub">{BREAKDOWN_KINDS[ticket.kind]} · механик свяжется с вами в течение 15 минут</span>
+              </span>
+            </div>
+          )}
+
+          <Link href="/app/pay" className="m-card" style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
+            <span style={{ flex: 1, minWidth: 0 }}>
+              <span className="m-sub" style={{ display: "block" }}>{acc.debt > 0 ? "Долг по аренде" : "Следующий платёж"}</span>
+              <span style={{ fontSize: 24, fontWeight: 800, letterSpacing: -0.5, color: acc.debt > 0 ? "var(--a-red)" : undefined }}>
+                {acc.debt > 0 ? rub(acc.debt) : acc.nextDue ? rub(acc.nextDue.amount) : "—"}
+              </span>
+              <span className="m-sub" style={{ display: "block" }}>
+                {acc.debt > 0
+                  ? `Просрочка ${daysText(acc.debtDays)}`
+                  : acc.nextDue
+                    ? `${fmtDayMonthLong(acc.nextDue.date)}${me.autopay && card ? ` · автоплатёж •••• ${card.last4}` : ""}`
+                    : ""}
+              </span>
+            </span>
+            <ChevronRight size={22} color="var(--a-text-3)" aria-hidden />
+          </Link>
+
+          <a href={`/api/contracts/${c.id}/docx`} className="m-card tight">
+            <span className="m-item">
+              <span className="m-ico"><FileText size={20} aria-hidden /></span>
+              <span className="grow"><b>Договор № {c.number}</b><span>{c.kit}</span></span>
+              <ChevronRight size={20} color="var(--a-text-3)" aria-hidden />
+            </span>
+          </a>
+        </div>
+
+        {acc.debt > 0 && (
+          <div className="m-sticky">
+            <Link href="/app/pay" className="m-btn">Оплатить {rub(acc.payNow)}</Link>
           </div>
         )}
-
-        <AppMap markers={markers} />
-
-        <section className="m-card" aria-label="Байк">
-          <div className="m-row">
-            <div>
-              <div style={{ fontSize: 13, color: "var(--text-2)" }}>{bike.bikeModel?.name ?? "Электровелосипед"}</div>
-              <div style={{ fontSize: 22, fontWeight: 800, letterSpacing: -0.5 }}>{bike.code}</div>
-            </div>
-            <span className={`status ${locked ? "debt" : acc.debt ? "soon" : "ok"}`}>{locked ? "Заблокирован" : "Активен"}</span>
-          </div>
-          {bike.bikeModel && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img className="m-bike-img" src={bike.bikeModel.image} alt={bike.bikeModel.name} style={{ aspectRatio: "16 / 8" }} />
-          )}
-          <div className="m-stats">
-            <div className="m-stat"><span>Заряд</span><b style={{ display: "flex", gap: 4, alignItems: "center" }}><BatteryMedium size={16} aria-hidden />{bike.battery}%</b></div>
-            <div className="m-stat"><span>Сегодня</span><b>{Math.round(bike.mileageToday)} км</b></div>
-            <div className="m-stat"><span>GPS</span><b style={{ fontSize: 14 }}>{agoText(bike.gpsUpdatedAt).replace(" назад", "")}</b></div>
-          </div>
-        </section>
-
-        <section className="m-card flat" aria-label="Аренда">
-          <Link href="/app/pay" className="m-list-item">
-            <span className="m-ico green"><Zap size={20} aria-hidden /></span>
-            <span className="grow">
-              <b>Тариф «{c.tariff.name}» · {rub(c.price)}</b>
-              <span>{acc.nextDue ? `Следующий платёж ${fmtDayMonthLong(acc.nextDue.date)}` : "Оплата"}</span>
-            </span>
-            <ChevronRight size={18} color="var(--muted)" aria-hidden />
-          </Link>
-          <a href={`/api/contracts/${c.id}/docx`} className="m-list-item">
-            <span className="m-ico"><FileText size={20} aria-hidden /></span>
-            <span className="grow">
-              <b>Договор № {c.number}</b>
-              <span>Скачать DOCX</span>
-            </span>
-            <ChevronRight size={18} color="var(--muted)" aria-hidden />
-          </a>
-        </section>
       </div>
     </>
   );
 }
 
-/** Новичок: точки выдачи на карте Москвы и путь к аренде. */
+/** Новичок: точки на карте, как взять байк, каталог. Без записи — просто приехать на точку. */
 async function ExploreHome({ me }: { me: Me }) {
-  const [points, request] = await Promise.all([
+  const [points, model, company, week] = await Promise.all([
     db.rentalPoint.findMany({
       where: { active: true },
       orderBy: { sortOrder: "asc" },
       include: { _count: { select: { bikes: { where: { status: "STOCK" } } } } },
     }),
-    db.rentalRequest.findFirst({ where: { clientId: me.id, status: "NEW" }, include: { point: true, tariff: true, model: true } }),
+    db.bikeModel.findFirst({ where: { active: true }, orderBy: { sortOrder: "asc" } }),
+    companySettings(),
+    db.tariff.findFirst({ where: { code: "week", active: true } }),
   ]);
-  const markers: AppMarker[] = points.map((p) => ({ lat: p.lat, lng: p.lng, label: p.name.replace(/^Велибери ·\s*/, ""), kind: "point", href: `/app/bikes?point=${p.id}` }));
+  const markers: AppMarker[] = points.map((p) => ({ lat: p.lat, lng: p.lng, label: p.name.replace(/^Велибери ·\s*/, ""), kind: "point" }));
 
   return (
     <>
-      <header className="m-top">
-        <div className="m-top-row">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img className="logo" src="/logo.png" alt="Велибери" />
-        </div>
-        <div>
-          <span className="hint">Привет, {firstName(me.fullName)}</span>
-          <h1>Электровелосипед для работы — за один визит</h1>
-        </div>
-      </header>
+      <div className="m-hero-map">
+        <AppMap markers={markers} />
+        <MapButtons />
+      </div>
+      <div className="m-sheet">
+        <div className="m-body" style={{ paddingTop: 18 }}>
+          <div>
+            <div className="m-sub">Привет, {firstName(me.fullName)}</div>
+            <div style={{ fontSize: 28, fontWeight: 800, letterSpacing: -0.6, lineHeight: 1.15 }}>Электробайк для работы — сегодня</div>
+          </div>
 
-      <div className="m-body">
-        {request && (
-          <div className="m-banner ok">
-            <div className="t">
-              <Clock size={24} aria-hidden style={{ flex: "0 0 auto" }} />
-              <div>
-                <b>Заявка принята</b>
-                <span>
-                  {request.point.name}, тариф «{request.tariff.name}». Приезжайте с паспортом — менеджер оформит договор за 10 минут.
-                </span>
+          {model && (
+            <Link href={`/app/bikes/${model.id}`} className="m-card" style={{ gap: 6 }}>
+              <div className="m-photo-stage">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img className="m-photo" src={model.image} alt={model.name} />
               </div>
+              <div className="m-row">
+                <span>
+                  <b style={{ fontSize: 18 }}>{model.name}</b>
+                  <span className="m-sub" style={{ display: "block" }}>до {model.rangeKm} км · 2 аккумулятора в комплекте</span>
+                </span>
+                {week && <span className="m-pill green">от {rub(week.price)}/нед</span>}
+              </div>
+            </Link>
+          )}
+
+          <div className="m-card">
+            <b style={{ fontSize: 18 }}>Как взять байк</b>
+            <div className="m-steps">
+              <div className="m-step"><div><b>Приезжайте на точку</b><span>В часы работы, без записи. Возьмите паспорт.</span></div></div>
+              <div className="m-step"><div><b>Подпишите договор</b><span>Оформление занимает около 10 минут.</span></div></div>
+              <div className="m-step"><div><b>Забирайте комплект</b><span>Байк, 2 аккумулятора и зарядка. Оплата — в приложении.</span></div></div>
             </div>
           </div>
-        )}
 
-        <AppMap markers={markers} tall />
-
-        <h2 className="m-h2">Точки выдачи</h2>
-        <section className="m-card flat" aria-label="Точки выдачи">
-          {points.map((p) => (
-            <div key={p.id} className="m-list-item" style={{ alignItems: "flex-start" }}>
-              <span className="m-ico dark"><MapPin size={20} aria-hidden /></span>
-              <span className="grow">
-                <b>{p.name}</b>
-                <span>{p.address}</span>
-                <span>{p.hours} · {p._count.bikes > 0 ? `свободно: ${p._count.bikes}` : "свободных нет"}</span>
-                <span style={{ display: "flex", gap: 8, marginTop: 8 }}>
-                  <a className="m-btn light sm" href={`https://yandex.ru/maps/?rtext=~${p.lat},${p.lng}&rtt=auto`} target="_blank" rel="noreferrer">
-                    <Navigation size={16} aria-hidden /> Маршрут
-                  </a>
-                  <Link className="m-btn green sm" href={`/app/bikes?point=${p.id}`}>Арендовать</Link>
+          <h2 className="m-section-title">Точки выдачи</h2>
+          <div className="m-card tight">
+            {points.map((p) => (
+              <div key={p.id} className="m-item" style={{ alignItems: "flex-start" }}>
+                <span className="m-ico green"><MapPin size={20} aria-hidden /></span>
+                <span className="grow">
+                  <b>{p.name.replace(/^Велибери ·\s*/, "")}</b>
+                  <span>{p.address}</span>
+                  <span style={{ display: "flex", alignItems: "center", gap: 6 }}><Clock size={13} aria-hidden /> {p.hours}{p._count.bikes ? ` · свободно ${p._count.bikes}` : ""}</span>
+                  <span style={{ display: "flex", gap: 8, marginTop: 10 }}>
+                    <a className="m-btn sm" href={`https://yandex.ru/maps/?rtext=~${p.lat},${p.lng}&rtt=auto`} target="_blank" rel="noreferrer">
+                      <Navigation size={16} aria-hidden /> Маршрут
+                    </a>
+                    {(p.phone || company.hotline) && (
+                      <a className="m-btn sm dark" href={`tel:${(p.phone || company.hotline).replace(/[^\d+]/g, "")}`}>
+                        <Phone size={16} aria-hidden /> Позвонить
+                      </a>
+                    )}
+                  </span>
                 </span>
-              </span>
-            </div>
-          ))}
-          {!points.length && <div className="empty">Точки скоро появятся</div>}
-        </section>
-
-        <Link href="/app/bikes" className="m-card" style={{ flexDirection: "row", alignItems: "center", color: "var(--text)" }}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/bikes/courier.svg" alt="" style={{ width: 96, height: "auto" }} />
-          <span style={{ flex: 1 }}>
-            <b style={{ fontSize: 16 }}>Наши велосипеды</b>
-            <span className="m-sub" style={{ display: "block" }}>Характеристики и тарифы</span>
-          </span>
-          <ChevronRight size={20} color="var(--muted)" aria-hidden />
-        </Link>
+              </div>
+            ))}
+            {!points.length && <div className="m-item"><span className="m-sub">Точки скоро появятся</span></div>}
+          </div>
+        </div>
       </div>
     </>
   );

@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { requireCourier } from "@/lib/courier";
-import { courierAccount } from "@/lib/payments";
+import { clientCards, courierAccount } from "@/lib/payments";
 import { chargeState } from "@/lib/billing";
 import { daysText, fmtDayMonth, fmtDayMonthLong } from "@/lib/dates";
 import { rub } from "@/lib/money";
@@ -10,44 +10,46 @@ import { AutopayCard } from "./AutopayCard";
 
 export const metadata: Metadata = { title: "Оплата" };
 
-export default async function PayPage() {
+export default async function PayPage({ searchParams }: { searchParams: Promise<{ card?: string }> }) {
   const me = await requireCourier();
-  const acc = await courierAccount(me.id);
+  const { card } = await searchParams;
+  const [acc, cards] = await Promise.all([courierAccount(me.id), clientCards(me.id)]);
   if (!acc.contract && !acc.payNowCharges.length) redirect("/app");
+  const def = cards.find((c) => c.isDefault);
 
   return (
     <>
-      <header className="m-top">
-        {acc.payNow > 0 ? (
+      <header className="m-head">
+        {acc.payNow > 0 && !acc.payingAhead ? (
           <>
-            <span className="hint">{acc.payingAhead ? "Следующий платёж — можно оплатить заранее" : "К оплате сейчас"}</span>
-            <div className="m-big" style={{ color: acc.debt ? "#ff8a78" : "#fff" }}>{rub(acc.payNow)}</div>
-            {acc.debt > 0 && <span className="hint" style={{ color: "#ffb4a8" }}>Просрочка {daysText(acc.debtDays)}</span>}
+            <span className="over">{acc.debt > 0 ? `Долг · просрочка ${daysText(acc.debtDays)}` : "К оплате сегодня"}</span>
+            <div className="m-big" style={{ color: acc.debt > 0 ? "var(--a-red)" : undefined }}>{rub(acc.payNow)}</div>
           </>
         ) : (
           <>
-            <span className="hint">Всё оплачено</span>
+            <span className="over">Следующий платёж{acc.nextDue ? ` · ${fmtDayMonthLong(acc.nextDue.date)}` : ""}</span>
             <div className="m-big">{acc.nextDue ? rub(acc.nextDue.amount) : "0 ₽"}</div>
-            {acc.nextDue && <span className="hint">Следующий платёж — {fmtDayMonthLong(acc.nextDue.date)}</span>}
           </>
         )}
       </header>
 
       <div className="m-body">
-        {acc.payNowCharges.length > 0 && (
-          <section className="m-card flat" aria-label="Начисления">
+        {card === "added" && <div className="m-note">Карта добавлена</div>}
+
+        {acc.payNowCharges.length > 0 && !acc.payingAhead && (
+          <section className="m-card tight" aria-label="Начисления">
             {acc.payNowCharges.map((c) => {
               const st = chargeState(c);
               return (
-                <div key={c.id} className="m-list-item">
+                <div key={c.id} className="m-item">
                   <span className="grow">
-                    <b>{c.contract.bike.code} · за период с {fmtDayMonth(c.periodStart)}</b>
+                    <b>{c.contract.bike.code} · период с {fmtDayMonth(c.periodStart)}</b>
                     <span>Срок {fmtDayMonth(c.dueAt)}{c.paid > 0 ? ` · внесено ${rub(c.paid)}` : ""}</span>
                   </span>
-                  <span style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4 }}>
-                    <b style={{ whiteSpace: "nowrap" }}>{rub(c.amount - c.paid)}</b>
-                    <span className={`status ${st === "overdue" ? "debt" : "soon"}`} style={{ fontSize: 11, padding: "3px 8px" }}>
-                      {st === "overdue" ? "Просрочено" : st === "today" ? "Сегодня" : "Скоро"}
+                  <span style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
+                    <b style={{ whiteSpace: "nowrap", fontSize: 16 }}>{rub(c.amount - c.paid)}</b>
+                    <span className={`m-pill ${st === "overdue" ? "red" : "amber"}`} style={{ fontSize: 11, padding: "3px 8px" }}>
+                      {st === "overdue" ? "просрочено" : "сегодня"}
                     </span>
                   </span>
                 </div>
@@ -56,13 +58,12 @@ export default async function PayPage() {
           </section>
         )}
 
-        {acc.payNow > 0 ? (
-          <PayForm amount={acc.payNow} savedCard={me.cardToken ? me.cardMask : null} />
-        ) : (
-          <div className="m-banner ok"><div className="t"><div><b>Долгов нет</b><span>{me.autopay && me.cardMask ? `Следующий платёж спишем с карты ${me.cardMask} автоматически.` : "Напомним о следующем платеже заранее."}</span></div></div></div>
-        )}
+        <h2 className="m-section-title">Способ оплаты</h2>
+        <PayForm amount={acc.payNow > 0 ? acc.payNow : null} cards={cards.map(({ id, brand, last4, expMonth, expYear, isDefault }) => ({ id, brand, last4, expMonth, expYear, isDefault }))} />
 
-        <AutopayCard on={me.autopay} cardMask={me.cardToken ? me.cardMask : null} />
+        {acc.payingAhead && acc.payNow > 0 && <span className="m-sub" style={{ padding: "0 4px" }}>Долгов нет — следующий период можно оплатить заранее.</span>}
+
+        <AutopayCard on={me.autopay} cardLast4={def?.last4 ?? null} />
       </div>
     </>
   );
