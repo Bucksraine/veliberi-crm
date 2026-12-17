@@ -15,7 +15,7 @@
     "start:prod": "tsx prisma/manage.ts start-check && tsx scripts/start.ts",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/*.test.ts",
+    "test": "tsx --test --test-concurrency=1 tests/*.test.ts",
     "test:e2e": "playwright test",
     "db:migrate": "tsx prisma/manage.ts migrate",
     "db:baseline": "tsx prisma/manage.ts baseline",

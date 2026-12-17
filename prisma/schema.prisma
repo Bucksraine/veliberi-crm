@@ -199,6 +199,9 @@ model Contract {
   tariff    Tariff    @relation(fields: [tariffId], references: [id])
   charges   Charge[]
   payments  Payment[]
+  paymentOperations PaymentOperation[]
+  rentalImport RentalImport?
+  closureAudit Json?
 
   @@index([status])
   @@index([clientId])
@@ -213,6 +216,7 @@ model Charge {
   periodEnd   DateTime
   dueAt       DateTime // день оплаты (полночь МСК, в UTC)
   amount      Int
+  kind        String       @default("RENT") // RENT | OPENING_BALANCE
   paid        Int          @default(0)
   paidAt      DateTime? // когда закрыто полностью
   // Курьер нажал «Уже оплатил» в боте — ждёт подтверждения администратора.
@@ -224,7 +228,7 @@ model Charge {
   payments    Payment[]
   botMessages BotMessage[]
 
-  @@unique([contractId, periodStart])
+  @@unique([contractId, periodStart, kind])
   @@index([dueAt])
 }
 
@@ -236,10 +240,46 @@ model Payment {
   method     String   @default("cash") // cash | card | transfer
   paidAt     DateTime @default(now())
   createdBy  String   @default("")
+  operationId Int?
   contract   Contract @relation(fields: [contractId], references: [id])
   charge     Charge?  @relation(fields: [chargeId], references: [id])
+  operation  PaymentOperation? @relation(fields: [operationId], references: [id], onDelete: Restrict)
 
   @@index([paidAt])
+  @@index([operationId])
+}
+
+model PaymentOperation {
+  id              Int       @id @default(autoincrement())
+  requestId       String?   @unique
+  contractId      Int
+  targetChargeId  Int
+  amount          Int
+  method          String
+  source          String    // MANUAL | ISSUE | DEMO
+  actorId         Int?
+  actorName       String
+  createdAt       DateTime  @default(now())
+  contract        Contract  @relation(fields: [contractId], references: [id])
+  allocations     Payment[]
+
+  @@index([contractId, createdAt])
+}
+
+model RentalImport {
+  contractId      Int       @id
+  sourceNumber    String?
+  sourceNumberKey String?   @unique
+  rentalKey       String    @unique
+  paidFrom        DateTime?
+  paidThrough     DateTime?
+  openingDebt     Int
+  openingDueAt    DateTime?
+  nextChargeAt    DateTime
+  actorId         Int
+  actorName       String
+  createdAt       DateTime  @default(now())
+  contract        Contract  @relation(fields: [contractId], references: [id])
 }
 
 model GpsPoint {

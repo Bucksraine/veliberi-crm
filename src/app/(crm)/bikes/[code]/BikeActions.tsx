@@ -25,7 +25,7 @@ export function BikeActions({ bikeId, code, status, contractId, canRemind, debtT
     const q = debtText ? `Принять ${code} на склад? Договор закроется, долг ${debtText} останется за клиентом.` : `Принять ${code} на склад и закрыть договор?`;
     if (!confirm(q)) return;
     start(async () => {
-      const r = await returnBikeAction(bikeId);
+      const r = await returnBikeAction(bikeId, contractId);
       setMsg(r.ok ? { ok: true, text: `${code} принят на склад` } : { ok: false, text: r.error });
     });
   };

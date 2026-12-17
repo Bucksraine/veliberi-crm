@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { requireSession } from "@/lib/auth";
-import { DomainError, issueBike, recordPayment, returnBike } from "@/lib/billing";
+import { DomainError, importRental, issueBike, MAX_RUBLES, recordPayment, returnBike } from "@/lib/billing";
+import { billingTransaction } from "@/lib/billing-transaction";
 import { remindNow } from "@/lib/bot/reminders";
 import { normalizePassport, normalizePhone, normalizeTgUsername, TG_USERNAME_RE } from "@/lib/format";
 import { Prisma } from "@prisma/client";
@@ -61,7 +62,7 @@ export async function issueBikeAction(input: z.input<typeof issueSchema>): Promi
   const s = await requireSession();
   try {
     const data = issueSchema.parse(input);
-    const res = await issueBike({ ...data, by: s.name });
+    const res = await issueBike({ ...data, by: s.name, actorId: s.uid });
     refreshAll();
     return { ok: true, data: res };
   } catch (e) {
@@ -69,33 +70,65 @@ export async function issueBikeAction(input: z.input<typeof issueSchema>): Promi
   }
 }
 
+const dateField = z.iso.date("Укажите дату").transform((value) => new Date(`${value}T00:00:00+03:00`));
+const optionalDate = z.union([dateField, z.literal("")]).transform((value) => value || null);
+const rentalImportSchema = z.object({
+  ...person,
+  bikeId: z.number().int().positive("Выберите велосипед"),
+  tariffId: z.number().int().positive("Выберите тариф"),
+  sourceNumber: z.string().trim().max(80),
+  startAt: dateField,
+  paidFrom: optionalDate,
+  paidThrough: optionalDate,
+  price: z.number().int().positive().max(MAX_RUBLES),
+  periodDays: z.number().int().min(1).max(3660),
+  openingDebt: z.number().int().min(0).max(MAX_RUBLES),
+  openingDueAt: optionalDate,
+  nextChargeAt: dateField,
+});
+
+export async function importRentalAction(input: z.input<typeof rentalImportSchema>): Promise<ActionResult<{ clientId: number }>> {
+  const operator = await requireSession();
+  try {
+    const data = rentalImportSchema.parse(input);
+    const result = await importRental({ ...data, by: operator.name, actorId: operator.uid });
+    refreshAll();
+    return { ok: true, data: { clientId: result.clientId } };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
 const paySchema = z.object({
   chargeId: z.coerce.number().int().positive(),
-  amount: z.coerce.number().int("Сумма в целых рублях").positive("Сумма должна быть больше нуля"),
+  amount: z.number().int("Сумма в целых рублях").positive("Сумма должна быть больше нуля").max(MAX_RUBLES),
   method: z.enum(["cash", "card", "transfer"]),
+  requestId: z.uuid(),
 });
 
 export async function recordPaymentAction(input: z.input<typeof paySchema>): Promise<ActionResult> {
   const s = await requireSession();
   try {
     const d = paySchema.parse(input);
-    await recordPayment(d.chargeId, d.amount, d.method, s.name);
-    // Оплата могла закрыть долг — снимаем блокировку запуска.
-    const { contract } = await db.charge.findUniqueOrThrow({ where: { id: d.chargeId }, select: { contract: { select: { bikeId: true } } } });
-    await syncLock(contract.bikeId);
+    const result = await recordPayment(d.chargeId, d.amount, d.method, s.name, undefined, { requestId: d.requestId, actorId: s.uid });
+    // Состояние демо-трекера обновляется независимо от уже проведённого платежа.
+    if (!result.replayed) await syncLock(result.bikeId).catch((error) => console.error("Синхронизация блокировки", error));
     refreshAll();
     return { ok: true };
   } catch (e) {
-    return fail(e);
+    if (e instanceof DomainError || e instanceof z.ZodError) return fail(e);
+    console.error("Регистрация оплаты", e);
+    throw new Error("Не удалось подтвердить результат оплаты");
   }
 }
 
-export async function returnBikeAction(bikeId: number): Promise<ActionResult> {
-  await requireSession();
+export async function returnBikeAction(bikeId: number, contractId?: number): Promise<ActionResult> {
+  const operator = await requireSession();
   try {
     const id = z.number().int().positive().parse(bikeId);
-    await returnBike(id);
-    await syncLock(id);
+    const expected = z.number().int().positive().parse(contractId);
+    await returnBike(id, undefined, { id: operator.uid, name: operator.name, contractId: expected });
+    await syncLock(id).catch((error) => console.error("Синхронизация блокировки", error));
     refreshAll();
     return { ok: true };
   } catch (e) {
@@ -260,10 +293,14 @@ export async function addBikeAction(input: z.input<typeof bikeSchema>): Promise<
 export async function setBikeServiceAction(bikeId: number, service: boolean): Promise<ActionResult> {
   await requireSession();
   try {
-    const bike = await db.bike.findUniqueOrThrow({ where: { id: bikeId } });
-    if (bike.status === "RENTED") return { ok: false, error: "Сначала примите велосипед на склад" };
-    await db.bike.update({ where: { id: bikeId }, data: { status: service ? "SERVICE" : "STOCK" } });
-    await db.bikeEvent.create({ data: { bikeId, kind: "note", text: service ? "Отправлен в ремонт" : "Вернулся из ремонта на склад" } });
+    await billingTransaction(async (tx) => {
+      const bike = await tx.bike.findUniqueOrThrow({ where: { id: bikeId } });
+      if (bike.status === "RENTED" || await tx.contract.findFirst({ where: { bikeId, status: "ACTIVE" }, select: { id: true } })) {
+        throw new DomainError("Сначала примите велосипед на склад");
+      }
+      await tx.bike.update({ where: { id: bikeId }, data: { status: service ? "SERVICE" : "STOCK" } });
+      await tx.bikeEvent.create({ data: { bikeId, kind: "note", text: service ? "Отправлен в ремонт" : "Вернулся из ремонта на склад" } });
+    });
     refreshAll();
     return { ok: true };
   } catch (e) {

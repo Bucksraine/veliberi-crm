@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { fmtDate } from "@/lib/dates";
 import { rub } from "@/lib/money";
 import { RowLink } from "@/components/RowLink";
+import { rentalNumber } from "@/lib/rental-label";
 
 export const metadata: Metadata = { title: "Договоры" };
 
@@ -14,7 +15,7 @@ export default async function ContractsPage({ searchParams }: { searchParams: Pr
   const [contracts, activeCount, closedCount] = await Promise.all([
     db.contract.findMany({
       where: filter ? { status: filter } : undefined,
-      include: { client: true, bike: true, tariff: true },
+      include: { client: true, bike: true, tariff: true, rentalImport: true },
       orderBy: { number: "desc" },
     }),
     db.contract.count({ where: { status: "ACTIVE" } }),
@@ -31,9 +32,12 @@ export default async function ContractsPage({ searchParams }: { searchParams: Pr
         <div className="titles">
           <h1 className="h1">Договоры</h1>
         </div>
-        <Link href="/contracts/new" className="btn btn-dark">
-          <Plus size={16} strokeWidth={2.6} color="#5CC85A" aria-hidden /> Выдать велосипед
-        </Link>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+          <Link href="/contracts/import" className="btn btn-light">Перенести аренду</Link>
+          <Link href="/contracts/new" className="btn btn-dark">
+            <Plus size={16} strokeWidth={2.6} color="#5CC85A" aria-hidden /> Выдать велосипед
+          </Link>
+        </div>
       </div>
       <nav className="segmented" aria-label="Фильтр" style={{ alignSelf: "flex-start" }}>
         {tab(undefined, `Действуют · ${activeCount}`)}
@@ -48,16 +52,16 @@ export default async function ContractsPage({ searchParams }: { searchParams: Pr
           <tbody>
             {contracts.map((c) => (
               <RowLink key={c.id} href={`/clients/${c.clientId}`}>
-                <td style={{ fontWeight: 700 }}>№ {c.number}</td>
+                <td style={{ fontWeight: 700 }}>{rentalNumber(c)}</td>
                 <td style={{ fontWeight: 600 }}>{c.client.fullName}</td>
                 <td><Link href={`/bikes/${c.bike.code}`} className="bike-tag">{c.bike.code}</Link></td>
                 <td className="soft">{c.tariff.name} · {rub(c.price)}</td>
                 <td className="soft">с {fmtDate(c.startAt)}{c.closedAt ? ` по ${fmtDate(c.closedAt)}` : ""}</td>
                 <td><span className={`status ${c.status === "ACTIVE" ? "ok" : "grey"}`}>{c.status === "ACTIVE" ? "Действует" : "Закрыт"}</span></td>
                 <td style={{ textAlign: "right" }}>
-                  <a href={`/api/contracts/${c.id}/docx`} className="link" style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+                  {c.rentalImport ? <span className="soft">Бумажный договор</span> : <a href={`/api/contracts/${c.id}/docx`} className="link" style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
                     <Download size={14} aria-hidden /> DOCX
-                  </a>
+                  </a>}
                 </td>
               </RowLink>
             ))}

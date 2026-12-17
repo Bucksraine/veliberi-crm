@@ -3,6 +3,11 @@ const MSK_OFFSET_MS = 3 * 60 * 60 * 1000;
 export const DAY_MS = 24 * 60 * 60 * 1000;
 const TZ = "Europe/Moscow";
 
+/** Формат поля date в московском календаре. */
+export function mskDateInput(d: Date): string {
+  return new Date(d.getTime() + MSK_OFFSET_MS).toISOString().slice(0, 10);
+}
+
 /** Начало московского дня, в который попадает момент `d` (возвращается как UTC-момент). */
 export function startOfDay(d: Date): Date {
   const shifted = d.getTime() + MSK_OFFSET_MS;

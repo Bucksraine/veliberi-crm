@@ -3,6 +3,7 @@ import { db } from "./db";
 import { chargeState, overdueDays } from "./billing";
 import { dayDiff, fmtDayMonth } from "./dates";
 import { rub } from "./money";
+import { rentalNumber } from "./rental-label";
 
 export type PayStatus = { text: string; tone: "ok" | "debt" | "soon" | "grey"; debt: number; days: number };
 
@@ -32,7 +33,7 @@ export async function clientRows(now = new Date()) {
     include: {
       contracts: {
         orderBy: { startAt: "desc" },
-        include: { bike: true, tariff: true, charges: { where: { paidAt: null } } },
+        include: { bike: true, tariff: true, rentalImport: true, charges: { where: { paidAt: null } } },
       },
     },
     orderBy: { fullName: "asc" },
@@ -52,7 +53,7 @@ export async function clientRows(now = new Date()) {
       tgUsername: c.telegramUsername,
       bike: active?.bike.code ?? null,
       plan: shown ? `${shown.tariff.name} · ${rub(shown.price)}` : "—",
-      contract: shown ? `№ ${shown.number} · ${fmtDayMonth(shown.startAt)}` : "—",
+      contract: shown ? `${rentalNumber(shown)} · ${fmtDayMonth(shown.startAt)}` : "—",
       active: !!active,
       status,
     };

@@ -96,7 +96,7 @@ export default async function PaymentsPage() {
                     <Link href={`/clients/${c.contract.clientId}`} style={{ color: "inherit" }}>{c.contract.client.fullName}</Link>
                   </td>
                   <td><Link href={`/bikes/${c.contract.bike.code}`} className="bike-tag">{c.contract.bike.code}</Link></td>
-                  <td className="soft">{fmtDayMonth(c.dueAt)}</td>
+                  <td className="soft">{c.kind === "OPENING_BALANCE" ? "Начальный долг" : fmtDayMonth(c.dueAt)}</td>
                   <td className="num">{rub(left > 0 ? left : c.amount)}</td>
                   <td>
                     <span className={`status ${st.tone}`}>{st.text}</span>

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
 import { PrismaClient } from "@prisma/client";
 import { db } from "../src/lib/db";
@@ -140,11 +141,12 @@ test("исходная SQLite от db push получает baseline без по
   const legacyFile = join(directory, "legacy.db");
   const legacy = isolatedEnvironment(legacyFile);
   assert.equal(existsSync(legacyFile), false);
-  writeFileSync(legacyFile, "", { flag: "wx" });
-  executeLocal([stageTools.prisma, "db", "push", "--skip-generate"], legacy);
+  const sqlite = new DatabaseSync(legacyFile);
+  sqlite.exec(readFileSync("prisma/migrations/0_init/migration.sql", "utf8"));
+  sqlite.prepare('INSERT INTO "Bike" (code, lat, lng) VALUES (?, ?, ?)').run("VB-999", 55.6, 37.5);
+  sqlite.close();
   const legacyDb = new PrismaClient({ datasourceUrl: legacy.DATABASE_URL });
   try {
-    await legacyDb.bike.create({ data: { code: "VB-999", lat: 55.6, lng: 37.5 } });
     databaseCommand(legacy, "start-check", [], false);
     databaseCommand(legacy, "backup", [join(directory, "legacy-backup.db")]);
     databaseCommand(legacy, "baseline");

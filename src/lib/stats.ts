@@ -12,7 +12,13 @@ async function rentedAt(t: Date) {
 /** Число должников на момент `t` — по платежам, проведённым до этого момента. */
 async function debtorsAt(t: Date) {
   const charges = await db.charge.findMany({
-    where: { dueAt: { lt: startOfDay(t) }, OR: [{ paidAt: null }, { paidAt: { gt: t } }] },
+    where: {
+      dueAt: { lt: startOfDay(t) },
+      AND: [
+        { OR: [{ paidAt: null }, { paidAt: { gt: t } }] },
+        { OR: [{ kind: "RENT" }, { kind: "OPENING_BALANCE", createdAt: { lte: t } }] },
+      ],
+    },
     select: { amount: true, contract: { select: { clientId: true } }, payments: { where: { paidAt: { lte: t } }, select: { amount: true } } },
   });
   const clients = new Set<number>();

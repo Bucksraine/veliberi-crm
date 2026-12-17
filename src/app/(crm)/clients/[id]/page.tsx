@@ -5,13 +5,14 @@ import { Download, Plus } from "lucide-react";
 import { db } from "@/lib/db";
 import { chargeState } from "@/lib/billing";
 import { payStatus } from "@/lib/clients";
-import { fmtDate, fmtDayMonth } from "@/lib/dates";
+import { fmtDate, fmtDayMonth, fmtTime } from "@/lib/dates";
 import { rub } from "@/lib/money";
 import { maskPassport } from "@/lib/format";
 import { botLink } from "@/lib/bot/messages";
 import { PayButton } from "@/components/PayButton";
 import { ClientEdit } from "./ClientEdit";
 import { BotLink } from "./BotLink";
+import { rentalNumber } from "@/lib/rental-label";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -27,6 +28,7 @@ const STATE_UI = {
   soon: { text: "Скоро срок", tone: "soon" },
   upcoming: { text: "Ожидается", tone: "grey" },
 } as const;
+const METHODS: Record<string, string> = { cash: "Наличные", card: "Карта", transfer: "Перевод", sbp: "СБП", autopay: "Автоплатёж" };
 
 export default async function ClientPage({ params }: Params) {
   const id = Number((await params).id);
@@ -36,7 +38,10 @@ export default async function ClientPage({ params }: Params) {
     include: {
       contracts: {
         orderBy: { startAt: "desc" },
-        include: { bike: true, tariff: true, charges: { orderBy: { dueAt: "desc" } } },
+        include: {
+          bike: true, tariff: true, rentalImport: true, charges: { orderBy: { dueAt: "desc" } },
+          paymentOperations: { orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 20 },
+        },
       },
     },
   });
@@ -47,9 +52,14 @@ export default async function ClientPage({ params }: Params) {
   const open = client.contracts.flatMap((c) => c.charges.filter((ch) => !ch.paidAt));
   const status = payStatus(open, !!active, now);
   const charges = client.contracts
-    .flatMap((c) => c.charges.map((ch) => ({ ...ch, bike: c.bike.code, number: c.number })))
-    .sort((a, b) => +b.dueAt - +a.dueAt)
+    .flatMap((c) => c.charges.map((ch) => ({ ...ch, bike: c.bike.code })))
+    .sort((a, b) => {
+      const priority = (ch: typeof a) => ch.kind === "OPENING_BALANCE" && ch.paid < ch.amount ? 1 : 0;
+      return priority(b) - priority(a) || +b.dueAt - +a.dueAt;
+    })
     .slice(0, 20);
+  const receipts = client.contracts.flatMap((contract) => contract.paymentOperations)
+    .sort((a, b) => +b.createdAt - +a.createdAt || b.id - a.id).slice(0, 20);
 
   return (
     <main className="main">
@@ -102,21 +112,31 @@ export default async function ClientPage({ params }: Params) {
               <tbody>
                 {client.contracts.map((c) => (
                   <tr key={c.id}>
-                    <td style={{ fontWeight: 600 }}>№ {c.number}</td>
+                    <td style={{ fontWeight: 600 }}>{c.rentalImport ? rentalNumber(c) : <>№ {c.number}</>}</td>
                     <td><Link href={`/bikes/${c.bike.code}`} className="bike-tag">{c.bike.code}</Link></td>
                     <td className="soft">{c.tariff.name} · {rub(c.price)}</td>
                     <td className="soft">{fmtDayMonth(c.startAt)}{c.closedAt ? ` — ${fmtDayMonth(c.closedAt)}` : ""}</td>
                     <td><span className={`status ${c.status === "ACTIVE" ? "ok" : "grey"}`}>{c.status === "ACTIVE" ? "Действует" : "Закрыт"}</span></td>
                     <td style={{ textAlign: "right" }}>
-                      <a href={`/api/contracts/${c.id}/docx`} className="link" style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+                      {c.rentalImport ? <span className="soft">Бумажный договор</span> : <a href={`/api/contracts/${c.id}/docx`} className="link" style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
                         <Download size={14} aria-hidden /> DOCX
-                      </a>
+                      </a>}
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </section>
+          {active?.rentalImport && (
+            <section className="card pad facts" aria-label="Данные переноса">
+              <div className="f"><span>Начало аренды</span><b>{fmtDate(active.startAt)}</b></div>
+              <div className="f"><span>Расчётный период</span><b>{active.periodDays} дн.</b></div>
+              <div className="f"><span>Оплаченный период</span><b>{active.rentalImport.paidFrom && active.rentalImport.paidThrough
+                ? `${fmtDate(active.rentalImport.paidFrom)} — ${fmtDate(active.rentalImport.paidThrough)}` : "—"}</b></div>
+              <div className="f"><span>Начальный долг</span><b>{rub(active.rentalImport.openingDebt)}</b></div>
+              <div className="f"><span>Первое начисление в CRM</span><b>{fmtDate(active.rentalImport.nextChargeAt)}</b></div>
+            </section>
+          )}
 
           <section className="card table-wrap" aria-label="Начисления и оплаты">
             <h2 className="h2" style={{ padding: "22px 20px 6px" }}>Начисления и оплаты</h2>
@@ -130,7 +150,7 @@ export default async function ClientPage({ params }: Params) {
                   const left = ch.amount - ch.paid;
                   return (
                     <tr key={ch.id}>
-                      <td className="soft">{fmtDayMonth(ch.dueAt)}</td>
+                      <td className="soft">{ch.kind === "OPENING_BALANCE" ? "Начальный долг" : fmtDayMonth(ch.dueAt)}</td>
                       <td className="soft">{ch.bike}</td>
                       <td className="num">{rub(ch.amount)}{ch.paid > 0 && left > 0 ? <span className="muted small" style={{ fontWeight: 500 }}> · внесено {rub(ch.paid)}</span> : null}</td>
                       <td><span className={`status ${st.tone}`}>{st.text}</span></td>
@@ -144,6 +164,24 @@ export default async function ClientPage({ params }: Params) {
             </table>
             {!charges.length && <div className="empty">Начислений пока нет</div>}
           </section>
+          {!!receipts.length && (
+            <section className="card table-wrap" aria-label="Проведённые оплаты">
+              <h2 className="h2" style={{ padding: "22px 20px 6px" }}>Проведённые оплаты</h2>
+              <table className="table">
+                <thead><tr><th>Дата</th><th>Сумма</th><th>Способ</th><th>Провёл</th></tr></thead>
+                <tbody>
+                  {receipts.map((receipt) => (
+                    <tr key={receipt.id}>
+                      <td className="soft">{fmtDayMonth(receipt.createdAt)} · {fmtTime(receipt.createdAt)}</td>
+                      <td className="num">{rub(receipt.amount)}</td>
+                      <td>{METHODS[receipt.method] ?? receipt.method}</td>
+                      <td>{receipt.actorName}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          )}
         </div>
       </div>
     </main>

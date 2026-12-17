@@ -31,7 +31,8 @@ export async function notices(debts: DebtRow[], now = new Date()): Promise<Notic
     tone: "green" as const,
   })));
   for (const d of debts.filter((d) => d.days > 3)) {
-    out.push({ id: `debt-${d.contractId}`, href: `/bikes/${d.bikeCode}`, title: `Долг ${rub(d.sum)} · ${d.bikeCode}`, text: `${d.clientName}, просрочено ${d.days} дн.`, tone: "red" });
+    const detail = d.hasUndatedOpeningDebt ? "включает начальный долг" : `просрочено ${d.days} дн.`;
+    out.push({ id: `debt-${d.contractId}`, href: `/bikes/${d.bikeCode}`, title: `Долг ${rub(d.sum)} · ${d.bikeCode}`, text: `${d.clientName}, ${detail}`, tone: "red" });
   }
   if (failed) out.push({ id: "bot-failed", href: "/bot", title: "Бот не смог отправить сообщения", text: `Ошибок за сутки: ${failed}`, tone: "amber" });
   return out;

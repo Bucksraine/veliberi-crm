@@ -8,6 +8,7 @@ import { rub } from "@/lib/money";
 import { distanceKm, project, projectPct, WAREHOUSE } from "@/lib/geo";
 import { ParkMap } from "@/components/ParkMap";
 import { GPS_PROVIDER } from "@/lib/gps";
+import { rentalNumber } from "@/lib/rental-label";
 import { BikeActions } from "./BikeActions";
 
 type Params = { params: Promise<{ code: string }> };
@@ -24,7 +25,7 @@ export default async function BikePage({ params }: Params) {
   const bike = await db.bike.findUnique({
     where: { code },
     include: {
-      contracts: { where: { status: "ACTIVE" }, include: { client: true, tariff: true, charges: { where: { paidAt: null }, orderBy: { dueAt: "asc" } } } },
+      contracts: { where: { status: "ACTIVE" }, include: { client: true, tariff: true, rentalImport: true, charges: { where: { paidAt: null }, orderBy: { dueAt: "asc" } } } },
       events: { orderBy: { createdAt: "desc" }, take: 8 },
       gpsPoints: { where: { recordedAt: { gte: startOfDay(now) } }, orderBy: { recordedAt: "asc" } },
     },
@@ -49,10 +50,15 @@ export default async function BikePage({ params }: Params) {
     ? [
         { label: "Арендатор", value: <Link href={`/clients/${contract.clientId}`} style={{ color: "inherit" }}>{contract.client.fullName}</Link> },
         { label: "Тариф", value: `${contract.tariff.name} · ${rub(contract.price)}` },
-        { label: "Договор", value: <a href={`/api/contracts/${contract.id}/docx`} style={{ color: "inherit" }}>№ {contract.number} от {fmtDayMonth(contract.startAt)}</a> },
+        { label: "Договор", value: contract.rentalImport
+          ? `Бумажный · ${rentalNumber(contract)}`
+          : <a href={`/api/contracts/${contract.id}/docx`} style={{ color: "inherit" }}>№ {contract.number} от {fmtDayMonth(contract.startAt)}</a> },
         debt > 0
-          ? { label: "Просрочка", value: daysText(overdueDays(overdue[0].dueAt, now)) }
-          : { label: "Следующая оплата", value: next ? `${fmtDayMonth(next.dueAt)} · ${rub(next.amount - next.paid)}` : "—" },
+          ? { label: "Просрочка", value: overdue[0].kind === "OPENING_BALANCE" && !contract.rentalImport?.openingDueAt
+            ? "Перенесённый долг" : daysText(overdueDays(overdue[0].dueAt, now)) }
+          : { label: "Следующая оплата", value: next ? `${fmtDayMonth(next.dueAt)} · ${rub(next.amount - next.paid)}`
+            : contract.rentalImport && contract.rentalImport.nextChargeAt > now
+              ? `${fmtDayMonth(contract.rentalImport.nextChargeAt)} · ${rub(contract.price)}` : "—" },
         { label: "Заряд батареи", value: GPS_PROVIDER.demo ? `${bike.battery}%` : "—" },
         { label: "Пробег за сегодня", value: GPS_PROVIDER.demo ? `${Math.round(bike.mileageToday)} км` : "—" },
       ]

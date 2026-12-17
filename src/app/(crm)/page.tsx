@@ -53,7 +53,7 @@ export default async function OverviewPage() {
       kind: debt ? "debt" : "rent",
       title: `${b.code} · ${client ? shortName(client.fullName) : "—"}`,
       subtitle: debt
-        ? `Долг ${rub(debt.sum)} · ${daysText(debt.days)}${GPS_PROVIDER.demo ? ` · GPS обновлён ${agoText(b.gpsUpdatedAt, now)}` : ""}`
+        ? `Долг ${rub(debt.sum)} · ${debt.hasUndatedOpeningDebt ? "включает начальный долг" : daysText(debt.days)}${GPS_PROVIDER.demo ? ` · GPS обновлён ${agoText(b.gpsUpdatedAt, now)}` : ""}`
         : GPS_PROVIDER.demo ? `В аренде · заряд ${b.battery}% · GPS обновлён ${agoText(b.gpsUpdatedAt, now)}` : "В аренде · GPS не подключён",
     };
   });
@@ -124,7 +124,7 @@ export default async function OverviewPage() {
               <div className="avatar">{initials(d.clientName)}</div>
               <div className="grow">
                 <b>{d.clientName}</b>
-                <span>{d.bikeCode} · просрочено {daysText(d.days)}</span>
+                <span>{d.bikeCode} · {d.hasUndatedOpeningDebt ? "включает начальный долг" : `просрочено ${daysText(d.days)}`}</span>
               </div>
               <div className="end">
                 <span className="sum-red">{rub(d.sum)}</span>

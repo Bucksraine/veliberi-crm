@@ -13,10 +13,11 @@ export async function GET(_: NextRequest, { params }: { params: Promise<{ id: st
   if (!admin && !courierId) return NextResponse.json({ error: "Требуется вход" }, { status: 401 });
   const id = Number((await params).id);
   const c = Number.isInteger(id)
-    ? await db.contract.findUnique({ where: { id }, include: { client: true, bike: true, tariff: true } })
+    ? await db.contract.findUnique({ where: { id }, include: { client: true, bike: true, tariff: true, rentalImport: true } })
     : null;
   // Курьер видит только свои договоры; чужой — как будто его нет.
   if (!c || (courierId && c.clientId !== courierId)) return NextResponse.json({ error: "Договор не найден" }, { status: 404 });
+  if (c.rentalImport) return NextResponse.json({ error: "Для перенесённой аренды действует бумажный договор" }, { status: 404 });
 
   const company = await companySettings();
   const buf = await buildContractDocx(

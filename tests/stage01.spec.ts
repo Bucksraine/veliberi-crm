@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { PrismaClient } from "@prisma/client";
+import { addDays, mskDateInput, startOfDay } from "../src/lib/dates";
 import { databaseCommand, executeLocal, isolatedEnvironment, operatorPassword, stageTools, testerName, testerPhone } from "./local-runtime";
 
 const directory = mkdtempSync(join(tmpdir(), "veliberi-browser-"));
@@ -32,7 +33,7 @@ async function start() {
   for (let attempt = 0; attempt < 160; attempt++) {
     if (services.some((child) => child.exitCode !== null)) break;
     try {
-      if ((await fetch(`${origin}/api/health`)).ok) return;
+      if ((await fetch(`${origin}/api/health`)).ok && output.includes("[bot]")) return;
     } catch {
       // The service binds after its migration status has been checked.
     }
@@ -99,6 +100,7 @@ function postAction(request: APIRequestContext, path: string, id: string, args: 
 }
 
 test("операторская CRM проходит полный сценарий, заблокированные запросы и перезапуск", async ({ page, request }) => {
+  test.setTimeout(180_000);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.route("**/*", (route) => route.request().url().startsWith(`${origin}/`) ? route.continue() : route.abort());
@@ -156,9 +158,18 @@ test("операторская CRM проходит полный сценари�
   await page.goto(`${origin}/payments`);
   await page.getByRole("button", { name: "Отметить оплату" }).first().click();
   await page.getByLabel("Сумма, ₽").fill("1250");
+  const paymentPost = page.waitForRequest((req) => req.method() === "POST" && !!req.headers()["next-action"]);
   await page.getByRole("button", { name: "Принять оплату" }).click();
+  const sent = await paymentPost;
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect((await db.payment.findFirstOrThrow()).amount).toBe(1250);
+  const repeated = await page.request.post(sent.url(), {
+    headers: { "content-type": sent.headers()["content-type"], "next-action": sent.headers()["next-action"], origin },
+    data: sent.postData()!,
+  });
+  expect(repeated.ok()).toBe(true);
+  expect(await db.payment.count()).toBe(1);
+  expect(await db.paymentOperation.count()).toBe(1);
   await page.goto(`${origin}/bikes/VB-906`);
   page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "Принять на склад" }).click();
@@ -172,6 +183,67 @@ test("операторская CRM проходит полный сценари�
   expect(await db.gpsPoint.count()).toBe(0);
   expect(await db.user.count()).toBe(1);
   expect(output).not.toMatch(/\[autopay\]|\[gps\]/);
+
+  const today = startOfDay(new Date());
+  const examples = [
+    { bike: "VB-914", number: "БУМ-914", label: "Первый", debt: 0, advance: false },
+    { bike: "VB-915", number: "БУМ-915", label: "Второй", debt: 2000, advance: false },
+    { bike: "VB-916", number: "БУМ-916", label: "Третий", debt: 0, advance: true },
+  ];
+  await db.bike.createMany({ data: examples.map(({ bike }) => ({ code: bike, lat: 55.6, lng: 37.5 })) });
+  const extra = await db.bike.create({ data: { code: "VB-917", lat: 55.6, lng: 37.5 } });
+  const openImport = async () => {
+    await page.goto(`${origin}/contracts`);
+    await page.getByRole("link", { name: "Перенести аренду", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Перенос аренды" })).toBeVisible();
+  };
+  for (const [index, example] of examples.entries()) {
+    await openImport();
+    const bike = await db.bike.findUniqueOrThrow({ where: { code: example.bike } });
+    const name = `Тестовый Перенос ${example.label}`;
+    await page.getByLabel("ФИО клиента").fill(name);
+    await page.getByLabel("Паспорт").fill(`00 00 00001${index}`);
+    await page.getByLabel("Телефон", { exact: true }).fill("+7 000 000-00-02");
+    await page.getByLabel("Номер бумажного договора").fill(example.number);
+    await page.getByLabel("Велосипед", { exact: true }).selectOption(String(bike.id));
+    await page.getByLabel("Фактическое начало аренды").fill(mskDateInput(addDays(today, -30)));
+    await page.getByLabel("Дата следующего начисления").fill(mskDateInput(addDays(today, 9)));
+    if (example.advance) {
+      await page.getByLabel("Оплачено с", { exact: true }).fill(mskDateInput(addDays(today, -5)));
+      await page.getByLabel("Оплачено по, включительно").fill(mskDateInput(addDays(today, 8)));
+      await page.getByLabel("Расчётный период, дней").fill("14");
+    }
+    if (example.debt) await page.getByLabel("Текущая задолженность, ₽").fill(String(example.debt));
+    await page.getByRole("button", { name: "Перенести аренду", exact: true }).click();
+    await expect(page.getByRole("heading", { name })).toBeVisible();
+    await expect(page.getByText("Бумажный договор", { exact: true })).toBeVisible();
+    const imported = await db.rentalImport.findFirstOrThrow({ where: { sourceNumber: example.number }, include: { contract: { include: { payments: true, charges: true } } } });
+    expect(imported.contract.payments).toHaveLength(0);
+    expect(imported.contract.charges).toHaveLength(example.debt ? 1 : 0);
+    expect(imported.openingDebt).toBe(example.debt);
+    expect(imported.contract.periodDays).toBe(example.advance ? 14 : 7);
+    if (example.advance) expect(mskDateInput(imported.paidThrough!)).toBe(mskDateInput(addDays(today, 8)));
+    expect((await page.request.get(`${origin}/api/contracts/${imported.contractId}/docx`)).status()).toBe(404);
+    if (example.debt) {
+      await page.getByRole("button", { name: "Отметить оплату" }).click();
+      await page.getByRole("button", { name: "Принять оплату" }).click();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      expect((await db.payment.findFirstOrThrow({ where: { contractId: imported.contractId } })).amount).toBe(2000);
+    }
+  }
+  await openImport();
+  expect(await page.locator("#bikeId option", { hasText: "VB-915" }).count()).toBe(0);
+  await page.getByLabel("ФИО клиента").fill("Тестовый Повтор");
+  await page.getByLabel("Паспорт").fill("00 00 000019");
+  await page.getByLabel("Телефон", { exact: true }).fill("+7 000 000-00-02");
+  await page.getByLabel("Велосипед", { exact: true }).selectOption(String(extra.id));
+  await page.getByLabel("Фактическое начало аренды").fill(mskDateInput(addDays(today, -30)));
+  await page.getByLabel("Дата следующего начисления").fill(mskDateInput(addDays(today, 9)));
+  await page.getByLabel("Номер бумажного договора").fill("бум-915");
+  await page.getByRole("button", { name: "Перенести аренду", exact: true }).click();
+  await expect(page.locator("form").getByRole("alert")).toContainText("Эта аренда уже перенесена");
+  expect(await db.rentalImport.count()).toBe(3);
+
   const user = await db.user.findFirstOrThrow();
   await db.user.update({ where: { id: user.id }, data: { passwordHash: "revoked-test-credential" } });
   expect((await page.request.get(`${origin}/api/search?q=stage`)).status()).toBe(401);

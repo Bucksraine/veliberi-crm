@@ -4,6 +4,7 @@ import { addDays, dayDiff, startOfDay } from "./dates";
 import { rub } from "./money";
 import { WAREHOUSE } from "./geo";
 import { periodWords } from "./billing-words";
+import { billingTransaction } from "./billing-transaction";
 
 type Tx = Prisma.TransactionClient;
 
@@ -30,7 +31,8 @@ export { periodWords };
  * Следующее начисление появляется заранее, за день до срока, чтобы бот успел напомнить.
  * Идемпотентно: повторный вызов ничего не дублирует.
  */
-export async function ensureCharges(now = new Date(), tx: Tx | typeof db = db): Promise<number> {
+export async function ensureCharges(now = new Date(), tx?: Tx): Promise<number> {
+  if (!tx) return billingTransaction((transaction) => ensureCharges(now, transaction));
   const horizon = addDays(startOfDay(now), 1);
   const contracts = await tx.contract.findMany({
     where: { status: "ACTIVE" },
@@ -39,33 +41,46 @@ export async function ensureCharges(now = new Date(), tx: Tx | typeof db = db): 
       startAt: true,
       periodDays: true,
       price: true,
-      charges: { orderBy: { periodStart: "desc" }, take: 1, select: { periodStart: true } },
+      rentalImport: { select: { nextChargeAt: true } },
+      charges: { where: { kind: "RENT" }, orderBy: { periodStart: "desc" }, take: 1, select: { periodStart: true } },
     },
   });
   let created = 0;
-  for (const c of contracts) {
-    const first = startOfDay(c.startAt);
-    let next = c.charges[0] ? addDays(c.charges[0].periodStart, c.periodDays) : first;
-    while (next.getTime() <= horizon.getTime()) {
-      await tx.charge.create({
-        data: {
-          contractId: c.id,
-          periodStart: next,
-          periodEnd: addDays(next, c.periodDays),
-          dueAt: next,
-          amount: c.price,
-        },
-      });
-      created++;
-      next = addDays(next, c.periodDays);
-    }
-  }
+  for (const contract of contracts) created += await accrueContract(tx, contract, horizon);
   await logOverdue(now, tx);
   return created;
 }
 
+type ScheduledContract = {
+  id: number;
+  startAt: Date;
+  price: number;
+  periodDays: number;
+  rentalImport: { nextChargeAt: Date } | null;
+  charges: { periodStart: Date }[];
+};
+
+async function accrueContract(tx: Tx, contract: ScheduledContract, horizon: Date): Promise<number> {
+  const { periodDays, price, id } = contract;
+  if (!Number.isSafeInteger(periodDays) || periodDays < 1 || !validRubles(price)) {
+    throw new DomainError(`Некорректный тариф договора ${id}`);
+  }
+  const first = contract.rentalImport?.nextChargeAt ?? startOfDay(contract.startAt);
+  let next = contract.charges[0] ? addDays(contract.charges[0].periodStart, periodDays) : first;
+  let created = 0;
+  while (next <= horizon) {
+    const end = addDays(next, periodDays);
+    await tx.charge.create({
+      data: { contractId: id, periodStart: next, periodEnd: end, dueAt: next, amount: price },
+    });
+    created++;
+    next = end;
+  }
+  return created;
+}
+
 /** Пишет в историю велосипеда «Срок оплаты прошёл» — один раз на начисление. */
-async function logOverdue(now: Date, tx: Tx | typeof db) {
+async function logOverdue(now: Date, tx: Tx) {
   const late = await tx.charge.findMany({
     where: { paidAt: null, overdueLoggedAt: null, dueAt: { lt: startOfDay(now) } },
     select: { id: true, dueAt: true, contract: { select: { bikeId: true } } },
@@ -81,15 +96,23 @@ async function logOverdue(now: Date, tx: Tx | typeof db) {
 
 // Генерация начислений из веб-запросов: не чаще раза в минуту на процесс.
 let lastEnsure = 0;
+let pendingEnsure: Promise<void> | undefined;
 export async function ensureChargesThrottled(): Promise<void> {
+  if (pendingEnsure) return pendingEnsure;
   if (Date.now() - lastEnsure < 60_000) return;
-  lastEnsure = Date.now();
-  await ensureCharges();
+  pendingEnsure = ensureCharges().then(() => { lastEnsure = Date.now(); })
+    .finally(() => { pendingEnsure = undefined; });
+  return pendingEnsure;
 }
 
 export class DomainError extends Error {}
+export const MAX_RUBLES = 2_147_483_647;
 
-export type IssueInput = {
+function validRubles(value: number, minimum = 1): boolean {
+  return Number.isSafeInteger(value) && value >= minimum && value <= MAX_RUBLES;
+}
+
+type RentalInput = {
   clientId?: number;
   fullName: string;
   passport: string;
@@ -97,9 +120,13 @@ export type IssueInput = {
   telegramUsername: string | null;
   bikeId: number;
   tariffId: number;
+  by: string;
+  actorId?: number;
+};
+
+export type IssueInput = RentalInput & {
   paidNow: boolean;
   method: string;
-  by: string;
 };
 
 export function newLinkCode(): string {
@@ -108,34 +135,39 @@ export function newLinkCode(): string {
   return Array.from(bytes, (b) => (b % 36).toString(36)).join("") + Date.now().toString(36).slice(-2);
 }
 
+async function rentalBikeAndTariff(input: RentalInput, tx: Tx) {
+  const bike = await tx.bike.findUnique({ where: { id: input.bikeId } });
+  if (!bike) throw new DomainError("Велосипед не найден");
+  if (await tx.contract.findFirst({ where: { bikeId: bike.id, status: "ACTIVE" }, select: { id: true } })) {
+    throw new DomainError(`У ${bike.code} уже есть действующая аренда`);
+  }
+  if (bike.status !== "STOCK") throw new DomainError(`${bike.code} сейчас не на складе`);
+  const tariff = await tx.tariff.findUnique({ where: { id: input.tariffId } });
+  if (!tariff?.active || !validRubles(tariff.price) || !Number.isSafeInteger(tariff.periodDays) || tariff.periodDays < 1) {
+    throw new DomainError("Тариф недоступен");
+  }
+  return { bike, tariff };
+}
+
+async function saveRentalClient(input: RentalInput, tx: Tx) {
+  const selected = input.clientId ? await tx.client.findUnique({ where: { id: input.clientId } }) : null;
+  const client = selected ?? await tx.client.findFirst({ where: { passport: input.passport }, orderBy: { id: "asc" } });
+  const person = {
+    fullName: input.fullName,
+    passport: input.passport,
+    phone: input.phone,
+    ...(input.telegramUsername ? { telegramUsername: input.telegramUsername } : {}),
+  };
+  if (client) return tx.client.update({ where: { id: client.id }, data: person });
+  return tx.client.create({ data: { ...person, botLinkCode: newLinkCode() } });
+}
+
 /** Выдача велосипеда: клиент → договор → первое начисление → (оплата) → велосипед в аренде. */
 export async function issueBike(input: IssueInput, now = new Date()) {
-  return db.$transaction(async (tx) => {
-    const bike = await tx.bike.findUnique({ where: { id: input.bikeId } });
-    if (!bike) throw new DomainError("Велосипед не найден");
-    if (bike.status !== "STOCK") throw new DomainError(`${bike.code} сейчас не на складе`);
-
-    const tariff = await tx.tariff.findUnique({ where: { id: input.tariffId } });
-    if (!tariff || !tariff.active) throw new DomainError("Тариф не найден");
-
-    let client = input.clientId ? await tx.client.findUnique({ where: { id: input.clientId } }) : null;
-    if (!client) {
-      client = await tx.client.findFirst({ where: { passport: input.passport } });
-    }
-    const person = {
-      fullName: input.fullName,
-      passport: input.passport,
-      phone: input.phone,
-      // Пустое поле в форме не стирает уже известный username.
-      ...(input.telegramUsername ? { telegramUsername: input.telegramUsername } : {}),
-    };
-    if (client) {
-      client = await tx.client.update({ where: { id: client.id }, data: person });
-    } else {
-      client = await tx.client.create({ data: { ...person, botLinkCode: newLinkCode() } });
-    }
-
-    const last = await tx.contract.findFirst({ orderBy: { number: "desc" }, select: { number: true } });
+  return billingTransaction(async (tx) => {
+    const { bike, tariff } = await rentalBikeAndTariff(input, tx);
+    const client = await saveRentalClient(input, tx);
+    const last = await tx.contract.findFirst({ where: { number: { gt: 0 } }, orderBy: { number: "desc" }, select: { number: true } });
     const number = (last?.number ?? 0) + 1;
     const startAt = now;
     const periodStart = startOfDay(now);
@@ -164,8 +196,12 @@ export async function issueBike(input: IssueInput, now = new Date()) {
       },
     });
     if (input.paidNow) {
-      await tx.payment.create({
-        data: { contractId: contract.id, chargeId: charge.id, amount: tariff.price, method: input.method, paidAt: now, createdBy: input.by },
+      await tx.paymentOperation.create({
+        data: {
+          contractId: contract.id, targetChargeId: charge.id, amount: tariff.price, method: input.method,
+          source: "ISSUE", actorId: input.actorId, actorName: input.by, createdAt: now,
+          allocations: { create: { contractId: contract.id, chargeId: charge.id, amount: tariff.price, method: input.method, paidAt: now, createdBy: input.by } },
+        },
       });
     }
 
@@ -182,21 +218,108 @@ export async function issueBike(input: IssueInput, now = new Date()) {
   });
 }
 
+export type RentalImportInput = RentalInput & {
+  actorId: number;
+  sourceNumber: string;
+  startAt: Date;
+  paidFrom: Date | null;
+  paidThrough: Date | null;
+  price: number;
+  periodDays: number;
+  openingDebt: number;
+  openingDueAt: Date | null;
+  nextChargeAt: Date;
+};
+
+export async function importRental(input: RentalImportInput, now = new Date()) {
+  const today = startOfDay(now);
+  const startAt = startOfDay(input.startAt);
+  const paidFrom = input.paidFrom && startOfDay(input.paidFrom);
+  const paidThrough = input.paidThrough && startOfDay(input.paidThrough);
+  const nextChargeAt = startOfDay(input.nextChargeAt);
+  const openingDueAt = input.openingDueAt && startOfDay(input.openingDueAt);
+  if (!(startAt <= today)) throw new DomainError("Дата начала аренды должна быть не позже сегодняшнего дня");
+  if (!(nextChargeAt >= today)) throw new DomainError("Укажите следующее начисление начиная с сегодняшнего дня");
+  if ((paidFrom || paidThrough) && !(paidFrom && paidThrough && paidFrom >= startAt && paidFrom <= paidThrough && paidThrough < nextChargeAt)) {
+    throw new DomainError("Укажите обе границы оплаченного периода между началом аренды и следующим начислением");
+  }
+  if (!validRubles(input.price) || !Number.isSafeInteger(input.periodDays) || input.periodDays < 1 || input.periodDays > 3660) {
+    throw new DomainError("Проверьте сумму тарифа и длительность расчётного периода");
+  }
+  if (!validRubles(input.openingDebt, 0)) throw new DomainError("Укажите долг целым числом рублей");
+  if (openingDueAt && (!input.openingDebt || !(openingDueAt >= startAt && openingDueAt < today))) {
+    throw new DomainError("Дата просрочки должна быть раньше сегодняшнего дня и не раньше начала аренды");
+  }
+
+  const sourceNumber = input.sourceNumber.trim() || null;
+  const sourceNumberKey = sourceNumber?.normalize("NFKC").replace(/\s+/g, " ").toLowerCase() ?? null;
+  const rentalKey = `${input.bikeId}:${startAt.toISOString()}`;
+  return billingTransaction(async (tx) => {
+    const duplicate = await tx.rentalImport.findFirst({
+      where: { OR: [{ rentalKey }, ...(sourceNumberKey ? [{ sourceNumberKey }] : [])] },
+      select: { contractId: true },
+    });
+    if (duplicate) throw new DomainError("Эта аренда уже перенесена");
+    const { bike, tariff } = await rentalBikeAndTariff(input, tx);
+    const client = await saveRentalClient(input, tx);
+    const last = await tx.contract.findFirst({ where: { number: { lt: 0 } }, orderBy: { number: "asc" }, select: { number: true } });
+    // Внутренний номер переноса не расходует нумерацию новых выдач.
+    const contract = await tx.contract.create({
+      data: {
+        number: (last?.number ?? 0) - 1, bikeId: bike.id, clientId: client.id, tariffId: tariff.id,
+        startAt, price: input.price, periodDays: input.periodDays, createdAt: now,
+        rentalImport: { create: {
+          sourceNumber, sourceNumberKey, rentalKey, paidFrom, paidThrough, openingDebt: input.openingDebt,
+          openingDueAt, nextChargeAt, actorId: input.actorId, actorName: input.by, createdAt: now,
+        } },
+      },
+    });
+    if (input.openingDebt > 0) {
+      // Если возраст неизвестен, минимальная техническая просрочка включает остаток в текущий долг.
+      const dueAt = openingDueAt ?? addDays(today, -1);
+      await tx.charge.create({ data: {
+        contractId: contract.id, kind: "OPENING_BALANCE", periodStart: dueAt, periodEnd: today,
+        dueAt, amount: input.openingDebt, overdueLoggedAt: now, createdAt: now,
+      } });
+    }
+    await tx.bike.update({ where: { id: bike.id }, data: { status: "RENTED" } });
+    await tx.bikeEvent.create({ data: {
+      bikeId: bike.id, kind: "rental_import", text: "Действующая аренда перенесена в CRM", createdAt: now,
+    } });
+    return { contractId: contract.id, clientId: client.id, bikeCode: bike.code };
+  });
+}
+
 /**
  * Приём оплаты по начислению. Сумма сверх остатка по начислению гасит следующие долги договора
  * (от старых к новым), а остаток после этого не принимается — переплаты в системе не храним.
  */
-export async function recordPayment(chargeId: number, amount: number, method: string, by: string, now = new Date()) {
-  if (!Number.isInteger(amount) || amount <= 0) throw new DomainError("Сумма должна быть больше нуля");
-  return db.$transaction(async (tx) => {
+type PaymentContext = { requestId: string; actorId: number } | { demo: true };
+
+export async function recordPayment(chargeId: number, amount: number, method: string, by: string, now = new Date(), context?: PaymentContext) {
+  if (!validRubles(amount)) throw new DomainError("Укажите положительную сумму в целых рублях");
+  const manual = context && "requestId" in context ? context : undefined;
+  return billingTransaction(async (tx) => {
+    if (manual) {
+      const existing = await tx.paymentOperation.findUnique({
+        where: { requestId: manual.requestId }, include: { contract: { select: { bikeId: true } } },
+      });
+      if (existing) {
+        if (existing.targetChargeId !== chargeId || existing.amount !== amount ||
+          existing.method !== method || existing.actorId !== manual.actorId) {
+          throw new DomainError("Этот запрос оплаты уже использован для другой операции");
+        }
+        return { operationId: existing.id, bikeId: existing.contract.bikeId, replayed: true };
+      }
+    }
     const charge = await tx.charge.findUnique({
       where: { id: chargeId },
-      include: { contract: { include: { tariff: true } } },
+      include: { contract: { select: { bikeId: true } } },
     });
     if (!charge) throw new DomainError("Начисление не найдено");
     const open = await tx.charge.findMany({
       where: { contractId: charge.contractId, paidAt: null },
-      orderBy: { dueAt: "asc" },
+      orderBy: [{ dueAt: "asc" }, { id: "asc" }],
     });
     // Сначала выбранное начисление, затем остальные по сроку.
     const queue = [open.find((c) => c.id === chargeId), ...open.filter((c) => c.id !== chargeId)].filter(
@@ -206,55 +329,80 @@ export async function recordPayment(chargeId: number, amount: number, method: st
     if (totalOpen === 0) throw new DomainError("Это начисление уже оплачено");
     if (amount > totalOpen) throw new DomainError(`Сумма больше, чем начислено к оплате по договору (${rub(totalOpen)})`);
 
+    const operation = await tx.paymentOperation.create({
+      data: {
+        requestId: manual?.requestId, actorId: manual?.actorId, actorName: by, createdAt: now,
+        contractId: charge.contractId, targetChargeId: chargeId, amount, method,
+        source: context && "demo" in context ? "DEMO" : "MANUAL",
+      },
+    });
     let left = amount;
+    let partial = false;
     for (const c of queue) {
       if (left <= 0) break;
       const part = Math.min(left, c.amount - c.paid);
       const paid = c.paid + part;
+      partial ||= paid < c.amount;
       await tx.charge.update({
         where: { id: c.id },
         data: { paid, paidAt: paid >= c.amount ? now : null, claimedAt: paid >= c.amount ? null : c.claimedAt },
       });
       await tx.payment.create({
-        data: { contractId: c.contractId, chargeId: c.id, amount: part, method, paidAt: now, createdBy: by },
+        data: { contractId: c.contractId, chargeId: c.id, operationId: operation.id, amount: part, method, paidAt: now, createdBy: by },
       });
       left -= part;
     }
-    const words = periodWords(charge.contract.tariff.code);
     await tx.bikeEvent.create({
       data: {
         bikeId: charge.contract.bikeId,
         kind: "payment",
-        text: amount >= charge.contract.price ? `Оплата ${rub(amount)} ${words.for}` : `Оплата ${rub(amount)} (частично)`,
+        text: `Оплата ${rub(amount)}${partial ? " (частично)" : ""}`,
         createdAt: now,
       },
     });
+    return { operationId: operation.id, bikeId: charge.contract.bikeId, replayed: false };
   });
 }
 
 /** Приём велосипеда на склад: договор закрывается, будущие неоплаченные периоды отменяются, долг остаётся. */
-export async function returnBike(bikeId: number, now = new Date()) {
-  return db.$transaction(async (tx) => {
+export async function returnBike(bikeId: number, now = new Date(), actor?: { id: number; name: string; contractId: number }) {
+  return billingTransaction(async (tx) => {
     const bike = await tx.bike.findUnique({ where: { id: bikeId } });
     if (!bike) throw new DomainError("Велосипед не найден");
-    const contract = await tx.contract.findFirst({ where: { bikeId, status: "ACTIVE" } });
-    if (!contract) throw new DomainError(`${bike.code} не числится в аренде`);
-
-    await tx.charge.deleteMany({
-      where: { contractId: contract.id, periodStart: { gt: now }, paid: 0 },
+    const contract = await tx.contract.findFirst({
+      where: { bikeId, status: "ACTIVE" },
+      include: { rentalImport: true, charges: { where: { kind: "RENT" }, orderBy: { periodStart: "desc" }, take: 1 } },
     });
-    await tx.contract.update({ where: { id: contract.id }, data: { status: "CLOSED", closedAt: now } });
+    if (!contract) throw new DomainError(`${bike.code} не числится в аренде`);
+    if (actor && actor.contractId !== contract.id) throw new DomainError("Аренда уже изменилась. Обновите карточку велосипеда");
+
+    // Дозаписываем наступившие периоды, даже если воркер отставал во время простоя.
+    await accrueContract(tx, contract, startOfDay(now));
+    const cancelled = await tx.charge.findMany({
+      where: { contractId: contract.id, kind: "RENT", periodStart: { gt: now }, paid: 0 },
+      select: { id: true, periodStart: true, periodEnd: true, dueAt: true, amount: true },
+    });
+    await tx.charge.deleteMany({ where: { id: { in: cancelled.map((charge) => charge.id) } } });
     await tx.bike.update({
       where: { id: bikeId },
       data: { status: "STOCK", lat: WAREHOUSE.lat, lng: WAREHOUSE.lng, gpsUpdatedAt: now },
     });
     const debt = await tx.charge.findMany({ where: { contractId: contract.id, paidAt: null } });
     const sum = debt.reduce((s, c) => s + c.amount - c.paid, 0);
+    await tx.contract.update({ where: { id: contract.id }, data: {
+      status: "CLOSED", closedAt: now, closureAudit: {
+        actorId: actor?.id ?? null, actorName: actor?.name ?? null, openBalance: sum,
+        cancelled: cancelled.map((charge) => ({
+          ...charge, periodStart: charge.periodStart.toISOString(), periodEnd: charge.periodEnd.toISOString(), dueAt: charge.dueAt.toISOString(),
+        })),
+      },
+    } });
     await tx.bikeEvent.create({
       data: {
         bikeId,
         kind: "returned",
-        text: sum > 0 ? `Принят на склад · долг ${rub(sum)} остаётся за клиентом` : `Принят на склад, договор № ${contract.number} закрыт`,
+        text: sum > 0 ? `Принят на склад · долг ${rub(sum)} остаётся за клиентом`
+          : contract.rentalImport ? "Принят на склад, перенесённая аренда закрыта" : `Принят на склад, договор № ${contract.number} закрыт`,
         createdAt: now,
       },
     });
@@ -265,7 +413,7 @@ export async function returnBike(bikeId: number, now = new Date()) {
 export async function openDueCharges(now = new Date()) {
   return db.charge.findMany({
     where: { paidAt: null, dueAt: { lte: startOfDay(now) } },
-    include: { contract: { include: { client: true, bike: true, tariff: true } } },
+    include: { contract: { include: { client: true, bike: true, tariff: true, rentalImport: { select: { openingDueAt: true } } } } },
     orderBy: { dueAt: "asc" },
   });
 }
@@ -280,6 +428,7 @@ export type DebtRow = {
   oldestDue: Date;
   oldestChargeId: number;
   linked: boolean;
+  hasUndatedOpeningDebt: boolean;
 };
 
 /** Должники: по одному ряду на договор, сумма всех просроченных начислений. */
@@ -290,8 +439,10 @@ export async function debtors(now = new Date()): Promise<DebtRow[]> {
     if (chargeState(c, now) !== "overdue") continue;
     const row = byContract.get(c.contractId);
     const left = c.amount - c.paid;
+    const hasUndatedOpeningDebt = c.kind === "OPENING_BALANCE" && !c.contract.rentalImport?.openingDueAt;
     if (row) {
       row.sum += left;
+      row.hasUndatedOpeningDebt ||= hasUndatedOpeningDebt;
       continue;
     }
     byContract.set(c.contractId, {
@@ -304,6 +455,7 @@ export async function debtors(now = new Date()): Promise<DebtRow[]> {
       oldestDue: c.dueAt,
       oldestChargeId: c.id,
       linked: !!c.contract.client.telegramChatId,
+      hasUndatedOpeningDebt,
     });
   }
   return [...byContract.values()].sort((a, b) => b.days - a.days || b.sum - a.sum);

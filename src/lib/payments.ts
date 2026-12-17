@@ -61,7 +61,7 @@ export async function courierAccount(clientId: number, now = new Date()) {
   // Следующий платёж: начисление создаётся за день до срока, поэтому дату считаем по последнему периоду договора.
   let nextDue: { date: Date; amount: number } | null = next ? { date: next.dueAt, amount: next.amount - next.paid } : null;
   if (!nextDue && contract) {
-    const last = await db.charge.findFirst({ where: { contractId: contract.id }, orderBy: { periodStart: "desc" }, select: { periodEnd: true } });
+    const last = await db.charge.findFirst({ where: { contractId: contract.id, kind: "RENT" }, orderBy: { periodStart: "desc" }, select: { periodEnd: true } });
     if (last) nextDue = { date: last.periodEnd, amount: contract.price };
   }
   return { contract, open, debt, debtDays, payNow, payNowCharges, payingAhead: !dueNow.length, next, nextDue, blockAt, blockAfterDays: settings.blockAfterDays };
@@ -81,7 +81,7 @@ export async function payClientDebt(clientId: number, amount: number, method: st
     if (left <= 0) break;
     const part = Math.min(left, c.amount - c.paid);
     if (part <= 0) continue;
-    await recordPayment(c.id, part, method, by);
+    await recordPayment(c.id, part, method, by, undefined, { demo: true });
     left -= part;
     touched.add(c.contractId);
   }
