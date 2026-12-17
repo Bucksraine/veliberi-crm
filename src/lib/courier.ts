@@ -1,13 +1,12 @@
 import "server-only";
 import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { SignJWT, jwtVerify } from "jose";
 import { db } from "./db";
 import { normalizePhone } from "./format";
 import { newLinkCode } from "./billing";
 import { COURIER_COOKIE, COURIER_TTL_DAYS, signCourier, verifyCourier } from "./session";
-import { sendToClient } from "./bot/send";
 import { isDemo } from "./demo";
 
 // Вход в приложение для всех: телефон → код → (новичку) имя и согласие.
@@ -18,6 +17,10 @@ const MAX_ATTEMPTS = 5;
 const SIGNUP_COOKIE = "vb_signup";
 
 export class CourierAuthError extends Error {}
+
+function requireDemoCourier() {
+  if (!isDemo()) notFound();
+}
 
 const key = () => new TextEncoder().encode(process.env.SESSION_SECRET ?? "");
 
@@ -31,11 +34,8 @@ export function checkPhone(raw: string): string {
   return phone;
 }
 
-/**
- * Отправка кода. Курьеру, подключённому к боту, код уходит в Telegram;
- * остальным — по SMS (шлюз подключается здесь). В демо-режиме код показывается на экране.
- */
 export async function requestLoginCode(raw: string): Promise<{ via: "telegram" | "sms" | "demo"; demoCode?: string }> {
+  requireDemoCourier();
   const phone = checkPhone(raw);
   const recent = await db.loginCode.findMany({ where: { phone, createdAt: { gte: new Date(Date.now() - 60 * 60_000) } }, orderBy: { createdAt: "desc" } });
   if (recent[0] && Date.now() - recent[0].createdAt.getTime() < 45_000) throw new CourierAuthError("Код уже отправлен. Повторно — через минуту.");
@@ -43,19 +43,12 @@ export async function requestLoginCode(raw: string): Promise<{ via: "telegram" |
 
   const code = String(randomInt(1000, 10000));
   await db.loginCode.create({ data: { phone, codeHash: hashCode(phone, code), expiresAt: new Date(Date.now() + CODE_TTL_MS) } });
-  if (isDemo()) return { via: "demo", demoCode: code };
-
-  const client = await db.client.findFirst({ where: { phone } });
-  if (client?.telegramChatId && !client.telegramChatId.startsWith("demo:")) {
-    await sendToClient({ clientId: client.id, kind: "login", text: `Код входа в Велибери: <b>${code}</b>\nНикому его не сообщайте.` });
-    return { via: "telegram" };
-  }
-  // TODO(SMS): отправка через SMS-шлюз (SMS.ru / SMSC / МТС Exolve).
-  return { via: "sms" };
+  return { via: "demo", demoCode: code };
 }
 
 /** Проверка кода. Возвращает id клиента или null, если номер новый (нужна регистрация). */
 export async function verifyLoginCode(raw: string, code: string): Promise<{ phone: string; clientId: number | null }> {
+  requireDemoCourier();
   const phone = checkPhone(raw);
   const row = await db.loginCode.findFirst({ where: { phone, usedAt: null, expiresAt: { gt: new Date() } }, orderBy: { createdAt: "desc" } });
   if (!row) throw new CourierAuthError("Код устарел. Запросите новый.");
@@ -80,11 +73,13 @@ const cookieOpts = (maxAge: number) => ({
 
 /** Номер подтверждён, но аккаунта ещё нет — помним это 15 минут, пока человек вводит имя. */
 export async function rememberVerifiedPhone(phone: string) {
+  requireDemoCourier();
   const token = await new SignJWT({ phone }).setProtectedHeader({ alg: "HS256" }).setAudience("signup").setExpirationTime("15m").sign(key());
   (await cookies()).set(SIGNUP_COOKIE, token, cookieOpts(15 * 60));
 }
 
 export async function verifiedPhone(): Promise<string | null> {
+  if (!isDemo()) return null;
   const token = (await cookies()).get(SIGNUP_COOKIE)?.value;
   if (!token) return null;
   try {
@@ -96,6 +91,7 @@ export async function verifiedPhone(): Promise<string | null> {
 }
 
 export async function registerClient(fullName: string): Promise<number> {
+  requireDemoCourier();
   const phone = await verifiedPhone();
   if (!phone) throw new CourierAuthError("Подтвердите номер ещё раз");
   const existing = await db.client.findFirst({ where: { phone } });
@@ -107,19 +103,23 @@ export async function registerClient(fullName: string): Promise<number> {
 }
 
 export async function startCourierSession(clientId: number) {
+  requireDemoCourier();
   (await cookies()).set(COURIER_COOKIE, await signCourier({ cid: clientId }), cookieOpts(COURIER_TTL_DAYS * 24 * 3600));
 }
 
 export async function endCourierSession() {
+  requireDemoCourier();
   (await cookies()).delete(COURIER_COOKIE);
 }
 
 export async function getCourierId(): Promise<number | null> {
+  if (!isDemo()) return null;
   return (await verifyCourier((await cookies()).get(COURIER_COOKIE)?.value))?.cid ?? null;
 }
 
 /** Текущий пользователь приложения; без сессии — на вход. */
 export async function requireCourier() {
+  requireDemoCourier();
   const id = await getCourierId();
   const client = id ? await db.client.findUnique({ where: { id } }) : null;
   if (!client) redirect("/app/login");

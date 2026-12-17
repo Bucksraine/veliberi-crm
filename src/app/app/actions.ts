@@ -36,6 +36,7 @@ function fail(e: unknown): AppResult<never> {
 // ── Вход ──────────────────────────────────────────────
 
 export async function sendCodeAction(phone: string): Promise<AppResult<{ via: string; demoCode?: string }>> {
+  if (!isDemo()) return { ok: false, error: "Недоступно" };
   try {
     return { ok: true, data: await requestLoginCode(phone) };
   } catch (e) {
@@ -44,6 +45,7 @@ export async function sendCodeAction(phone: string): Promise<AppResult<{ via: st
 }
 
 export async function checkCodeAction(phone: string, code: string): Promise<AppResult<{ needName: boolean }>> {
+  if (!isDemo()) return { ok: false, error: "Недоступно" };
   try {
     const { phone: p, clientId } = await verifyLoginCode(phone, code);
     if (clientId) {
@@ -58,6 +60,7 @@ export async function checkCodeAction(phone: string, code: string): Promise<AppR
 }
 
 export async function registerAction(name: string, consent: boolean): Promise<AppResult> {
+  if (!isDemo()) return { ok: false, error: "Недоступно" };
   try {
     const fullName = z.string().trim().min(2, "Как к вам обращаться?").max(80).parse(name);
     if (!consent) return { ok: false, error: "Нужно согласие на обработку персональных данных" };

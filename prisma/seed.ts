@@ -1,5 +1,6 @@
 import "dotenv/config";
 import bcrypt from "bcryptjs";
+import type { Prisma } from "@prisma/client";
 import { db } from "../src/lib/db";
 import { addDays, DAY_MS, startOfDay } from "../src/lib/dates";
 import { MAP_BOUNDS, WAREHOUSE, clampToMap } from "../src/lib/geo";
@@ -7,9 +8,12 @@ import { ensureCharges, newLinkCode, periodWords } from "../src/lib/billing";
 import { beforeText, overdueText } from "../src/lib/bot/messages";
 import { rub } from "../src/lib/money";
 import { syncAllLocks } from "../src/lib/payments";
+import { DEMO_DATABASE_MARKER, isDemo, LEGACY_DEMO_PASSWORD } from "../src/lib/demo";
+import { assertRuntimeConfiguration } from "./operations";
+import { initialTariffs } from "./tariffs";
 
 // Демо-данные строятся относительно «сегодня», чтобы система всегда выглядела живой.
-// Повторный запуск полностью пересоздаёт данные (кроме пользователей).
+// Наполняется только отдельная новая демо-база.
 
 let seed = 20261025;
 const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
@@ -57,35 +61,21 @@ const code = (n: number) => `VB-${String(n).padStart(3, "0")}`;
 const phone = () => `+7 9${Math.floor(rnd() * 90 + 10)} ${Math.floor(rnd() * 900 + 100)}-${Math.floor(rnd() * 90 + 10)}-${Math.floor(rnd() * 90 + 10)}`;
 const passport = () => `45 ${Math.floor(rnd() * 90 + 10)} ${Math.floor(rnd() * 900000 + 100000)}`;
 
-async function main() {
-  console.log("Очищаю данные…");
-  await db.botMessage.deleteMany();
-  await db.paymentIntent.deleteMany();
-  await db.loginCode.deleteMany();
-  await db.payment.deleteMany();
-  await db.charge.deleteMany();
-  await db.contract.deleteMany();
-  await db.gpsPoint.deleteMany();
-  await db.bikeEvent.deleteMany();
-  await db.bike.deleteMany();
-  await db.client.deleteMany();
-  await db.tariff.deleteMany();
-  await db.botSettings.deleteMany();
-  await db.bikeModel.deleteMany();
-  await db.rentalPoint.deleteMany();
-
-  const login = process.env.ADMIN_LOGIN || "admin";
-  const password = process.env.ADMIN_PASSWORD || "velibery2026";
-  await db.user.upsert({
-    where: { login },
-    update: {},
-    create: { login, name: "Администратор", passwordHash: await bcrypt.hash(password, 10) },
+async function seedDemo(db: Prisma.TransactionClient) {
+  if (await db.user.count() || await db.client.count() || await db.bike.count() || await db.tariff.count()) {
+    throw new Error("Демо-база уже содержит данные");
+  }
+  await db.setting.create({ data: { key: DEMO_DATABASE_MARKER, value: "1" } });
+  const login = process.env.ADMIN_LOGIN?.trim().toLowerCase() || "admin";
+  const password = process.env.ADMIN_PASSWORD || LEGACY_DEMO_PASSWORD;
+  await db.user.create({
+    data: { login, name: "Администратор", passwordHash: await bcrypt.hash(password, 10) },
   });
 
   const tariffs = {
-    day: await db.tariff.create({ data: { code: "day", name: "День", price: 600, periodDays: 1, unitText: "в сутки", sortOrder: 3 } }),
-    week: await db.tariff.create({ data: { code: "week", name: "Неделя", price: 4000, periodDays: 7, unitText: "в неделю", sortOrder: 1 } }),
-    month: await db.tariff.create({ data: { code: "month", name: "Месяц", price: 14000, periodDays: 30, unitText: "в месяц", sortOrder: 2 } }),
+    day: await db.tariff.create({ data: initialTariffs.day }),
+    week: await db.tariff.create({ data: initialTariffs.week }),
+    month: await db.tariff.create({ data: initialTariffs.month }),
   };
   await db.botSettings.create({ data: { id: 1 } });
 
@@ -204,7 +194,7 @@ async function main() {
   }
 
   console.log("Начисления и оплаты…");
-  await ensureCharges(now);
+  await ensureCharges(now, db);
 
   for (const a of active) {
     const t = tariffs[a.spec.tariff];
@@ -327,11 +317,15 @@ async function main() {
     ],
   });
   await db.client.updateMany({ where: { fullName: "Алишер Каримов" }, data: { telegramUsername: "alisher_k", whatsapp: "+7 901 318-12-40" } });
-  // Должники с просрочкой от 3 дней — запуск заблокирован.
-  await syncAllLocks(now);
-
   const [c, b, ch] = await Promise.all([db.client.count(), db.bike.count({ where: { status: "RENTED" } }), db.charge.count()]);
-  console.log(`Готово: клиентов ${c}, в аренде ${b}, начислений ${ch}. Вход: ${login} / ${password}`);
+  console.log(`Готово: клиентов ${c}, в аренде ${b}, начислений ${ch}`);
+}
+
+async function main() {
+  if (!isDemo()) throw new Error("Seed доступен только для отдельной демо-базы");
+  assertRuntimeConfiguration();
+  await db.$transaction(seedDemo, { timeout: 60_000 });
+  await syncAllLocks(now);
 }
 
 main()

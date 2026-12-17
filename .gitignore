@@ -3,8 +3,12 @@ node_modules/
 next-env.d.ts
 *.tsbuildinfo
 .env
-prisma/*.db
-prisma/*.db-journal
+.env.local
+*.db
+*.db-*
+.stage01-cache/
+playwright-report/
+test-results/
 
 # Скриншоты для показа — не в репозитории
 скрины-приложения/

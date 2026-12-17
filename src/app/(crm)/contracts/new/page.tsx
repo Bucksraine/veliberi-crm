@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { db } from "@/lib/db";
 import { fmtDate } from "@/lib/dates";
 import { companySettings } from "@/lib/settings";
+import { GPS_PROVIDER } from "@/lib/gps";
 import { IssueForm } from "./IssueForm";
 
 export const metadata: Metadata = { title: "Выдача велосипеда" };
@@ -35,6 +36,7 @@ export default async function NewContractPage({ searchParams }: { searchParams: 
         nextNumber={(last?.number ?? 0) + 1}
         today={fmtDate(new Date())}
         company={company}
+        gpsDemo={GPS_PROVIDER.demo}
         initialClientId={preClient?.id}
         initialBikeId={preBike?.id}
       />

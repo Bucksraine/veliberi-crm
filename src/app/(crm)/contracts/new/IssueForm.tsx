@@ -14,13 +14,14 @@ type Props = {
   nextNumber: number;
   today: string;
   company: { requisites: string; city: string };
+  gpsDemo: boolean;
   initialClientId?: number;
   initialBikeId?: number;
 };
 
 type Done = { contractId: number; number: number; bikeCode: string; clientId: number };
 
-export function IssueForm({ bikes, tariffs, clients, nextNumber, today, company, initialClientId, initialBikeId }: Props) {
+export function IssueForm({ bikes, tariffs, clients, nextNumber, today, company, gpsDemo, initialClientId, initialBikeId }: Props) {
   const pre = clients.find((c) => c.id === initialClientId);
   const [clientId, setClientId] = useState<number | undefined>(pre?.id);
   const [fio, setFio] = useState(pre?.fullName ?? "");
@@ -157,7 +158,7 @@ export function IssueForm({ bikes, tariffs, clients, nextNumber, today, company,
         </div>
 
         <div className="checks">
-          <span><Check size={16} strokeWidth={2.4} aria-hidden />Велосипед закрепится за клиентом, GPS начнёт отслеживаться</span>
+          <span><Check size={16} strokeWidth={2.4} aria-hidden />{gpsDemo ? "Велосипед закрепится за клиентом, GPS начнёт отслеживаться" : "Велосипед закрепится за клиентом"}</span>
           <span><Check size={16} strokeWidth={2.4} aria-hidden />Бот напомнит об оплате за день до срока</span>
           <label>
             <input type="checkbox" checked={paidNow} onChange={(e) => setPaidNow(e.target.checked)} disabled={!!done} />

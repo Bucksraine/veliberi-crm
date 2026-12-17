@@ -1,0 +1,42 @@
+import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { resolve } from "node:path";
+
+export const operatorPassword = "local-stage01-operator-only";
+export const testerPhone = "+7 000 000-00-01";
+export const testerName = "Тестовый Арендатор Первый";
+export const stageTools = {
+  tsx: resolve("node_modules/tsx/dist/cli.mjs"),
+  prisma: resolve("node_modules/prisma/build/index.js"),
+};
+
+export function isolatedEnvironment(file: string): NodeJS.ProcessEnv {
+  return {
+    ...process.env,
+    NODE_ENV: "production",
+    VELIBERI_MODE: "crm",
+    VELIBERI_BIND_HOST: "127.0.0.1",
+    DATABASE_URL: `file:${file.replaceAll("\\", "/")}`,
+    SESSION_SECRET: randomBytes(32).toString("base64url"),
+    ADMIN_LOGIN: "stage-operator",
+    ADMIN_NAME: "Тестовый оператор",
+    ADMIN_PASSWORD: operatorPassword,
+    DEMO_RESET_ON_START: "0",
+    TELEGRAM_BOT_TOKEN: "",
+    TELEGRAM_BOT_USERNAME: "",
+    TELEGRAM_ADMIN_CHAT_ID: "",
+    NEXT_TELEMETRY_DISABLED: "1",
+    CHECKPOINT_DISABLE: "1",
+  };
+}
+
+export function executeLocal(args: string[], env: NodeJS.ProcessEnv, success = true) {
+  const result = spawnSync(process.execPath, args, { env, encoding: "utf8", timeout: 45_000 });
+  if (result.error) throw result.error;
+  if ((result.status === 0) !== success) throw new Error(`${args.slice(1).join(" ")}: ${result.stdout}\n${result.stderr}`);
+  return `${result.stdout}\n${result.stderr}`;
+}
+
+export function databaseCommand(env: NodeJS.ProcessEnv, command: string, args: string[] = [], success = true) {
+  return executeLocal([stageTools.tsx, "prisma/manage.ts", command, ...args], env, success);
+}

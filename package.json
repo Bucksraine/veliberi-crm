@@ -4,26 +4,30 @@
   "private": true,
   "description": "CRM для проката электровелосипедов Велибери",
   "engines": {
-    "node": ">=20"
+    "node": ">=22.13.0"
   },
   "scripts": {
-    "dev": "concurrently -n web,worker -c green,cyan \"next dev\" \"tsx watch worker/index.ts\"",
-    "dev:web": "next dev",
+    "dev": "tsx prisma/manage.ts start-check && concurrently -n web,worker -c green,cyan \"next dev --hostname 127.0.0.1\" \"tsx watch worker/index.ts\"",
+    "dev:web": "tsx prisma/manage.ts start-check && next dev --hostname 127.0.0.1",
     "worker": "tsx worker/index.ts",
     "build": "prisma generate && next build",
-    "start": "concurrently -n web,worker -c green,cyan \"next start\" \"tsx worker/index.ts\"",
-    "start:prod": "tsx prisma/bootstrap.ts && npm start",
+    "start": "npm run start:prod",
+    "start:prod": "tsx prisma/manage.ts start-check && tsx scripts/start.ts",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
-    "db:push": "prisma db push",
-    "db:seed": "tsx prisma/seed.ts",
-    "db:reset": "prisma db push --force-reset && tsx prisma/seed.ts",
-    "setup": "prisma db push && tsx prisma/seed.ts"
+    "test": "tsx --test tests/*.test.ts",
+    "test:e2e": "playwright test",
+    "db:migrate": "tsx prisma/manage.ts migrate",
+    "db:baseline": "tsx prisma/manage.ts baseline",
+    "db:backup": "tsx prisma/manage.ts backup",
+    "db:restore": "tsx prisma/manage.ts restore",
+    "db:create-admin": "tsx prisma/create-admin.ts",
+    "db:seed:demo": "tsx prisma/seed.ts"
   },
   "dependencies": {
-    "@prisma/client": "6.16.2",
+    "@prisma/client": "6.19.3",
     "bcryptjs": "3.0.2",
-    "concurrently": "9.2.1",
+    "concurrently": "9.2.5",
     "docx": "9.5.1",
     "dotenv": "17.2.2",
     "grammy": "1.38.2",
@@ -31,17 +35,18 @@
     "jsqr": "1.4.0",
     "leaflet": "1.9.4",
     "lucide-react": "0.544.0",
-    "next": "15.5.4",
-    "prisma": "6.16.2",
+    "next": "15.5.31",
+    "prisma": "6.19.3",
     "qrcode": "1.5.4",
     "react": "19.1.1",
     "react-dom": "19.1.1",
     "server-only": "0.0.1",
-    "sharp": "0.34.5",
+    "sharp": "0.35.6",
     "tsx": "4.20.5",
-    "zod": "3.25.76"
+    "zod": "4.6.7"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.0",
     "@types/leaflet": "1.9.20",
     "@types/node": "22.18.6",
     "@types/qrcode": "1.5.5",
@@ -49,10 +54,15 @@
     "@types/react-dom": "19.1.9",
     "typescript": "5.9.2"
   },
+  "overrides": {
+    "next": { "postcss": "8.5.35" },
+    "@prisma/config": { "deepmerge-ts": "8.0.2", "effect": "3.22.1" },
+    "sharp": { "semver": "7.8.6" }
+  },
   "allowScripts": {
-    "prisma@6.16.2": true,
-    "@prisma/client@6.16.2": true,
-    "@prisma/engines@6.16.2": true,
+    "prisma@6.19.3": true,
+    "@prisma/client@6.19.3": true,
+    "@prisma/engines@6.19.3": true,
     "esbuild@0.25.12": true
   }
 }

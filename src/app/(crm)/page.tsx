@@ -53,8 +53,8 @@ export default async function OverviewPage() {
       kind: debt ? "debt" : "rent",
       title: `${b.code} · ${client ? shortName(client.fullName) : "—"}`,
       subtitle: debt
-        ? `Долг ${rub(debt.sum)} · ${daysText(debt.days)} · GPS обновлён ${agoText(b.gpsUpdatedAt, now)}`
-        : `В аренде · заряд ${b.battery}% · GPS обновлён ${agoText(b.gpsUpdatedAt, now)}`,
+        ? `Долг ${rub(debt.sum)} · ${daysText(debt.days)}${GPS_PROVIDER.demo ? ` · GPS обновлён ${agoText(b.gpsUpdatedAt, now)}` : ""}`
+        : GPS_PROVIDER.demo ? `В аренде · заряд ${b.battery}% · GPS обновлён ${agoText(b.gpsUpdatedAt, now)}` : "В аренде · GPS не подключён",
     };
   });
   const wh = projectPct(WAREHOUSE.lat, WAREHOUSE.lng);
@@ -87,7 +87,7 @@ export default async function OverviewPage() {
           <h1 className="h1">Парк сегодня</h1>
         </div>
         <span className="pill-live">
-          {GPS_PROVIDER.name} подключён{GPS_PROVIDER.demo ? " · демо-данные" : ""}
+          {GPS_PROVIDER.name}{GPS_PROVIDER.demo ? " подключён · демо-данные" : ""}
         </span>
       </div>
 

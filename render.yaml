@@ -1,31 +1,28 @@
-# Render Blueprint: один веб-сервис — сайт CRM + фоновый воркер (бот, напоминания, GPS) в одном процессе.
-# Демо-режим: SQLite на диске инстанса, при каждом старте демо-данные пересоздаются «на сегодня».
-# Для боевого режима: подключить Render Postgres (DATABASE_URL) или постоянный диск и убрать DEMO_RESET_ON_START.
+# Новый одиночный сервис CRM на постоянном диске.
+# Согласуйте регион размещения и политику резервного копирования до применения.
 services:
   - type: web
-    name: velibery-crm
+    name: velibery-crm-production
     runtime: node
     region: frankfurt
-    plan: free
-    buildCommand: npm ci && npm run build
-    startCommand: npm run start:prod
-    healthCheckPath: /login
+    plan: starter
+    autoDeployTrigger: "off"
+    disk:
+      name: velibery-crm-sqlite
+      mountPath: /var/data
+      sizeGB: 5
+    buildCommand: npm ci --include=dev && npm run build
+    # Render монтирует диск при старте. Здесь выполняются только зарегистрированные миграции.
+    startCommand: npm run db:migrate && npm run start:prod
+    healthCheckPath: /api/health
     envVars:
       - key: NODE_VERSION
-        value: "22"
+        value: "22.24.0"
+      - key: VELIBERI_MODE
+        value: crm
+      - key: VELIBERI_BIND_HOST
+        value: 0.0.0.0
       - key: DATABASE_URL
-        value: file:./velibery.db
+        value: file:/var/data/velibery.db
       - key: SESSION_SECRET
         generateValue: true
-      - key: DEMO_RESET_ON_START
-        value: "1"
-      - key: ADMIN_LOGIN
-        value: admin
-      - key: ADMIN_PASSWORD
-        sync: false
-      - key: TELEGRAM_BOT_TOKEN
-        sync: false
-      - key: TELEGRAM_BOT_USERNAME
-        sync: false
-      - key: TELEGRAM_ADMIN_CHAT_ID
-        sync: false

@@ -1,13 +1,17 @@
 import { db } from "./db";
 import { addDays, startOfDay } from "./dates";
 import { clampToMap, distanceKm } from "./geo";
+import { isDemo } from "./demo";
 
 /**
  * Источник GPS-данных. Сейчас — демо-провайдер: двигает арендованные велосипеды
  * по району, как будто трекеры шлют координаты. Для подключения настоящего GPS SmartLink
  * реализуйте `fetchPositions()` через их API и верните `GPS_PROVIDER.demo = false`.
  */
-export const GPS_PROVIDER = { name: "GPS SmartLink", demo: true };
+export const GPS_PROVIDER = {
+  get name() { return isDemo() ? "GPS SmartLink" : "GPS не подключён"; },
+  get demo() { return isDemo(); },
+};
 
 type Position = { bikeId: number; lat: number; lng: number; battery: number; at: Date };
 
@@ -30,27 +34,28 @@ async function fetchPositions(now: Date): Promise<Position[]> {
  * С API SmartLink: отправить команду блокировки/разблокировки и вернуть результат.
  */
 export async function sendLockCommand(_bikeCode: string, _locked: boolean): Promise<boolean> {
-  return true;
+  return isDemo();
 }
 
 /** Охрана: трекер следит за перемещением и датчиком наклона. Демо — команда «проходит» сразу. */
 export async function sendGuardCommand(_bikeCode: string, _on: boolean): Promise<boolean> {
-  return true;
+  return isDemo();
 }
 
-/** Велосипед стоит: за последние 5 минут сдвинулся меньше чем на 50 м (или трекер молчит). */
+/** Велосипед стоит: есть свежие точки и смещение меньше 50 м. */
 export async function isStationary(bikeId: number, now = new Date()): Promise<boolean> {
   const points = await db.gpsPoint.findMany({
     where: { bikeId, recordedAt: { gte: new Date(now.getTime() - 5 * 60_000) } },
     orderBy: { recordedAt: "asc" },
   });
-  if (points.length < 2) return true;
+  if (points.length < 2) return isDemo();
   const a = points[0];
   const b = points[points.length - 1];
   return distanceKm(a.lat, a.lng, b.lat, b.lng) < 0.05;
 }
 
 export async function syncGps(now = new Date()) {
+  if (!isDemo()) return 0;
   const positions = await fetchPositions(now);
   const today = startOfDay(now);
   for (const p of positions) {

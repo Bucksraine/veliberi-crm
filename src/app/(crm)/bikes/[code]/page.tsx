@@ -7,6 +7,7 @@ import { agoText, dayDiff, daysText, fmtDayMonth, fmtTime, startOfDay } from "@/
 import { rub } from "@/lib/money";
 import { distanceKm, project, projectPct, WAREHOUSE } from "@/lib/geo";
 import { ParkMap } from "@/components/ParkMap";
+import { GPS_PROVIDER } from "@/lib/gps";
 import { BikeActions } from "./BikeActions";
 
 type Params = { params: Promise<{ code: string }> };
@@ -52,19 +53,19 @@ export default async function BikePage({ params }: Params) {
         debt > 0
           ? { label: "Просрочка", value: daysText(overdueDays(overdue[0].dueAt, now)) }
           : { label: "Следующая оплата", value: next ? `${fmtDayMonth(next.dueAt)} · ${rub(next.amount - next.paid)}` : "—" },
-        { label: "Заряд батареи", value: `${bike.battery}%` },
-        { label: "Пробег за сегодня", value: `${Math.round(bike.mileageToday)} км` },
+        { label: "Заряд батареи", value: GPS_PROVIDER.demo ? `${bike.battery}%` : "—" },
+        { label: "Пробег за сегодня", value: GPS_PROVIDER.demo ? `${Math.round(bike.mileageToday)} км` : "—" },
       ]
     : [
         { label: "Статус", value: chip.text },
         { label: "Модель", value: bike.model },
-        { label: "Заряд батареи", value: `${bike.battery}%` },
+        { label: "Заряд батареи", value: GPS_PROVIDER.demo ? `${bike.battery}%` : "—" },
         { label: "Место", value: bike.status === "SERVICE" ? "Ремонт" : `Склад · ${WAREHOUSE.address}` },
       ];
 
   // Маршрут за сегодня. Подпись старта — «Склад», если день начался у склада.
-  const points = bike.gpsPoints.map((p) => project(p.lat, p.lng));
-  const first = bike.gpsPoints[0];
+  const points = GPS_PROVIDER.demo ? bike.gpsPoints.map((p) => project(p.lat, p.lng)) : [];
+  const first = GPS_PROVIDER.demo ? bike.gpsPoints[0] : undefined;
   const startAtWarehouse = first && distanceKm(first.lat, first.lng, WAREHOUSE.lat, WAREHOUSE.lng) < 0.3;
   const here = projectPct(bike.lat, bike.lng);
   const wh = projectPct(WAREHOUSE.lat, WAREHOUSE.lng);
@@ -103,9 +104,9 @@ export default async function BikePage({ params }: Params) {
                 top: rented ? here.top : wh.top,
                 kind: debt > 0 ? "debt" : rented ? "rent" : "stock",
                 title: bike.code,
-                subtitle: `GPS · ${agoText(bike.gpsUpdatedAt, now)}`,
-                label: rented ? `${bike.code} сейчас` : bike.code,
-                caption: `GPS · ${agoText(bike.gpsUpdatedAt, now)}`,
+                subtitle: GPS_PROVIDER.demo ? `GPS · ${agoText(bike.gpsUpdatedAt, now)}` : "GPS не подключён",
+                label: rented && GPS_PROVIDER.demo ? `${bike.code} сейчас` : bike.code,
+                caption: GPS_PROVIDER.demo ? `GPS · ${agoText(bike.gpsUpdatedAt, now)}` : "GPS не подключён",
               },
             ]}
             route={rented && points.length > 1 ? { points, start: points[0] } : undefined}

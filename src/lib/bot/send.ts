@@ -1,16 +1,17 @@
 import { Api } from "grammy";
 import { db } from "../db";
 import type { InlineMarkup } from "./messages";
+import { isDemo } from "../demo";
 
 let api: Api | null = null;
 
 export function botEnabled(): boolean {
-  return !!process.env.TELEGRAM_BOT_TOKEN;
+  return !isDemo() && !!process.env.TELEGRAM_BOT_TOKEN;
 }
 
 function getApi(): Api | null {
   const token = process.env.TELEGRAM_BOT_TOKEN;
-  if (!token) return null;
+  if (!botEnabled() || !token) return null;
   api ??= new Api(token);
   return api;
 }

@@ -1,4 +1,6 @@
 import type { Metadata, Viewport } from "next";
+import { notFound } from "next/navigation";
+import { isDemo } from "@/lib/demo";
 import "leaflet/dist/leaflet.css";
 import "./app.css";
 
@@ -20,5 +22,6 @@ export const viewport: Viewport = {
 export const dynamic = "force-dynamic";
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
+  if (!isDemo()) notFound();
   return <div className="m-shell">{children}</div>;
 }

@@ -1,11 +1,14 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { COURIER_COOKIE, SESSION_COOKIE, verifyCourier, verifySession } from "./lib/session";
+import { isDemo } from "./lib/demo";
 
 export async function middleware(req: NextRequest) {
   const path = req.nextUrl.pathname;
+  if (path === "/api/health") return NextResponse.next();
 
   // Кабинет курьера (/app) — своя сессия, вход по телефону.
   if (path === "/app" || path.startsWith("/app/")) {
+    if (!isDemo()) return new NextResponse(null, { status: 404 });
     const courier = await verifyCourier(req.cookies.get(COURIER_COOKIE)?.value);
     const isLogin = path === "/app/login";
     if (!courier && !isLogin) return NextResponse.redirect(new URL("/app/login", req.url));
@@ -26,7 +29,6 @@ export async function middleware(req: NextRequest) {
     if (path !== "/") url.searchParams.set("next", path);
     return NextResponse.redirect(url);
   }
-  if (session && isLogin) return NextResponse.redirect(new URL("/", req.url));
   return NextResponse.next();
 }
 

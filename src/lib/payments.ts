@@ -5,6 +5,7 @@ import { chargeState, DomainError, overdueDays, recordPayment } from "./billing"
 import { isStationary, sendLockCommand } from "./gps";
 import { getBotSettings } from "./bot/reminders";
 import { sendToClient } from "./bot/send";
+import { isDemo } from "./demo";
 
 /**
  * Платёжный провайдер. Сейчас — тестовый банк: платёж и привязка карты подтверждаются на
@@ -14,7 +15,12 @@ import { sendToClient } from "./bot/send";
  */
 export const PAYMENT_PROVIDER = { name: "Тестовый банк", demo: true };
 
+function requireDemoBank() {
+  if (!isDemo()) throw new DomainError("Тестовый банк недоступен");
+}
+
 async function chargeByToken(_token: string, _amount: number): Promise<{ ok: boolean; error?: string }> {
+  requireDemoBank();
   return { ok: true };
 }
 
@@ -67,6 +73,7 @@ export async function clientCards(clientId: number) {
 
 /** Распределение суммы по открытым начислениям всех договоров клиента — от старых к новым. */
 export async function payClientDebt(clientId: number, amount: number, method: string, by: string) {
+  requireDemoBank();
   const open = await db.charge.findMany({ where: { paidAt: null, contract: { clientId } }, orderBy: { dueAt: "asc" } });
   let left = amount;
   const touched = new Set<number>();
@@ -90,6 +97,7 @@ export async function payClientDebt(clientId: number, amount: number, method: st
  * Сохранённой картой — списываем сразу; по СБП — уводим на страницу банка.
  */
 export async function createPaymentIntent(clientId: number, pay: { method: "sbp" } | { method: "card"; cardId: number }) {
+  requireDemoBank();
   const { payNow } = await courierAccount(clientId);
   if (payNow <= 0) throw new DomainError("Сейчас нечего оплачивать");
   if (pay.method === "card") {
@@ -105,6 +113,7 @@ export async function createPaymentIntent(clientId: number, pay: { method: "sbp"
 
 /** Привязка новой карты: страница банка, после подтверждения — карта в списке курьера. */
 export async function createBindIntent(clientId: number, returnTo: string) {
+  requireDemoBank();
   const safeReturn = returnTo.startsWith("/app") ? returnTo : "/app/pay";
   const intent = await db.paymentIntent.create({ data: { clientId, amount: 0, method: "bind", returnTo: safeReturn } });
   return { id: intent.id, redirect: `/app/checkout?id=${intent.id}` };
@@ -112,6 +121,7 @@ export async function createBindIntent(clientId: number, returnTo: string) {
 
 /** Подтверждение от банка. Для оплаты — проводим по начислениям; для привязки — сохраняем карту. */
 export async function confirmPaymentIntent(id: string, clientId: number, demoCardIndex = 0) {
+  requireDemoBank();
   const intent = await db.paymentIntent.findUnique({ where: { id } });
   if (!intent || intent.clientId !== clientId) throw new DomainError("Платёж не найден");
   if (intent.status === "SUCCEEDED") return intent;
@@ -141,12 +151,14 @@ export async function confirmPaymentIntent(id: string, clientId: number, demoCar
 }
 
 export async function cancelPaymentIntent(id: string, clientId: number) {
+  requireDemoBank();
   const intent = await db.paymentIntent.findFirst({ where: { id, clientId } });
   await db.paymentIntent.updateMany({ where: { id, clientId, status: "PENDING" }, data: { status: "CANCELED" } });
   return intent?.method === "bind" ? intent.returnTo : "/app/pay";
 }
 
 export async function setDefaultCard(clientId: number, cardId: number) {
+  requireDemoBank();
   const card = await db.paymentCard.findFirst({ where: { id: cardId, clientId } });
   if (!card) throw new DomainError("Карта не найдена");
   await db.$transaction([
@@ -157,6 +169,7 @@ export async function setDefaultCard(clientId: number, cardId: number) {
 
 /** Удаление карты. Основной становится следующая; без карт автоплатёж выключается. */
 export async function removeCard(clientId: number, cardId: number) {
+  requireDemoBank();
   const card = await db.paymentCard.findFirst({ where: { id: cardId, clientId } });
   if (!card) throw new DomainError("Карта не найдена");
   await db.paymentCard.delete({ where: { id: cardId } });
@@ -170,6 +183,7 @@ export async function removeCard(clientId: number, cardId: number) {
  * Блокируем только стоящий велосипед — блокировка на ходу опасна для курьера.
  */
 export async function syncLock(bikeId: number, now = new Date()) {
+  if (!isDemo()) return "disabled";
   const bike = await db.bike.findUniqueOrThrow({
     where: { id: bikeId },
     include: { contracts: { where: { status: "ACTIVE" }, select: { id: true, clientId: true } } },
@@ -197,7 +211,7 @@ export async function syncLock(bikeId: number, now = new Date()) {
     return "locked";
   }
   if (!shouldLock && bike.locked) {
-    await sendLockCommand(bike.code, false);
+    if (!(await sendLockCommand(bike.code, false))) return "failed";
     await db.bike.update({ where: { id: bike.id }, data: { locked: false, lockedAt: null } });
     await db.bikeEvent.create({ data: { bikeId: bike.id, kind: "payment", text: "Долг погашен — запуск разблокирован", createdAt: now } });
     if (contract) await sendToClient({ clientId: contract.clientId, kind: "unlock", text: `Спасибо! <b>${bike.code}</b> снова доступен.`, now });
@@ -207,12 +221,14 @@ export async function syncLock(bikeId: number, now = new Date()) {
 }
 
 export async function syncAllLocks(now = new Date()) {
+  if (!isDemo()) return;
   const bikes = await db.bike.findMany({ where: { OR: [{ status: "RENTED" }, { locked: true }] }, select: { id: true } });
   for (const b of bikes) await syncLock(b.id, now);
 }
 
 /** Автоплатёж: в день оплаты и при просрочке списываем с основной карты, один раз в сутки. */
 export async function runAutopay(now = new Date()) {
+  if (!isDemo()) return 0;
   const today = startOfDay(now);
   const clients = await db.client.findMany({
     where: { autopay: true, cards: { some: { isDefault: true } }, contracts: { some: { charges: { some: { paidAt: null, dueAt: { lte: today } } } } } },

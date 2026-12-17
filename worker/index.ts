@@ -6,6 +6,8 @@ import { syncGps } from "../src/lib/gps";
 import { runAutopay, syncAllLocks } from "../src/lib/payments";
 import { checkGuards } from "../src/lib/rider";
 import { db } from "../src/lib/db";
+import { isDemo } from "../src/lib/demo";
+import { assertCrmDatabase, assertDemoDatabase, assertRuntimeConfiguration, databaseFile } from "../prisma/operations";
 
 // Фоновые задачи CRM: начисления, напоминания, GPS и Telegram-бот (long polling).
 // Запускается вместе с сайтом (`npm run dev` / `npm start`) или отдельно: `npm run worker`.
@@ -30,6 +32,9 @@ function every(name: string, ms: number, fn: () => Promise<unknown>) {
 }
 
 async function main() {
+  assertRuntimeConfiguration();
+  if (isDemo()) assertDemoDatabase(databaseFile());
+  else assertCrmDatabase(databaseFile());
   const timers = [
     every("billing", 10 * 60_000, async () => {
       const n = await ensureCharges();
@@ -39,23 +44,27 @@ async function main() {
       const { sent } = await runReminders();
       if (sent) log(`[reminders] отправлено: ${sent}`);
     }),
-    every("gps", 60_000, async () => {
+  ];
+  if (isDemo()) {
+    timers.push(every("gps", 60_000, async () => {
       await syncGps();
       // Блокировка по долгу проверяется по свежим координатам: только стоящий велосипед.
       await syncAllLocks();
       const alarms = await checkGuards();
       if (alarms) log(`[guard] тревог: ${alarms}`);
-    }),
-    every("autopay", 10 * 60_000, async () => {
+    }), every("autopay", 10 * 60_000, async () => {
       const n = await runAutopay();
       if (n) log(`[autopay] списано по картам: ${n}`);
-    }),
-  ];
+    }));
+  }
 
   const token = process.env.TELEGRAM_BOT_TOKEN;
-  const bot = token ? createBot(token) : null;
+  const bot = token && !isDemo() ? createBot(token) : null;
   if (bot) {
-    void bot.start({ onStart: (me) => log(`[bot] @${me.username} запущен`) });
+    void bot.start({ onStart: (me) => log(`[bot] @${me.username} запущен`) }).catch(() => {
+      console.error("[bot] Не удалось запустить или продолжить polling");
+      process.exit(1);
+    });
   } else {
     log("[bot] TELEGRAM_BOT_TOKEN не задан — напоминания пишутся в журнал CRM (режим симуляции)");
   }

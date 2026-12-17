@@ -79,9 +79,9 @@ export default async function BikesPage({ searchParams }: { searchParams: Promis
                   )}
                 </td>
                 <td style={{ fontWeight: 600 }}>{b.client ? <Link href={`/clients/${b.client.id}`} style={{ color: "inherit" }}>{b.client.fullName}</Link> : <span className="muted">—</span>}</td>
-                <td className="soft" style={{ color: b.battery < 20 ? "var(--red-700)" : undefined }}>{b.battery}%</td>
-                <td className="soft">{b.status === "RENTED" ? `${Math.round(b.mileageToday)} км` : "—"}</td>
-                <td className="soft">{b.status === "RENTED" ? agoText(b.gpsUpdatedAt, now) : "на складе"}</td>
+                <td className="soft" style={{ color: GPS_PROVIDER.demo && b.battery < 20 ? "var(--red-700)" : undefined }}>{GPS_PROVIDER.demo ? `${b.battery}%` : "—"}</td>
+                <td className="soft">{b.status === "RENTED" && GPS_PROVIDER.demo ? `${Math.round(b.mileageToday)} км` : "—"}</td>
+                <td className="soft">{b.status === "RENTED" ? GPS_PROVIDER.demo ? agoText(b.gpsUpdatedAt, now) : "—" : "на складе"}</td>
               </RowLink>
             ))}
           </tbody>
