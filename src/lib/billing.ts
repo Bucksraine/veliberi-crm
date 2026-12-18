@@ -4,7 +4,7 @@ import { addDays, dayDiff, startOfDay } from "./dates";
 import { rub } from "./money";
 import { WAREHOUSE } from "./geo";
 import { periodWords } from "./billing-words";
-import { billingTransaction } from "./billing-transaction";
+import { sqliteWrite as billingTransaction } from "./sqlite-write";
 
 type Tx = Prisma.TransactionClient;
 
@@ -454,7 +454,7 @@ export async function debtors(now = new Date()): Promise<DebtRow[]> {
       days: overdueDays(c.dueAt, now),
       oldestDue: c.dueAt,
       oldestChargeId: c.id,
-      linked: !!c.contract.client.telegramChatId,
+      linked: !!c.contract.client.telegramVerifiedAt && !c.contract.client.telegramBlockedAt,
       hasUndatedOpeningDebt,
     });
   }

@@ -95,15 +95,16 @@ export async function paymentsOverview(now = new Date()) {
 export async function botStats(now = new Date()) {
   const weekAgo = addDays(now, -7);
   const [reminders, activeClients, linkedClients, reminded] = await Promise.all([
-    db.botMessage.count({ where: { direction: "out", kind: { in: ["before", "due", "overdue", "manual"] }, createdAt: { gte: weekAgo } } }),
+    db.botMessage.count({ where: { direction: "out", status: "SENT", kind: { in: ["before", "due", "overdue", "manual", "manual_overdue"] }, deliveredAt: { gte: weekAgo } } }),
     db.client.count({ where: { contracts: { some: { status: "ACTIVE" } } } }),
-    db.client.count({ where: { contracts: { some: { status: "ACTIVE" } }, telegramChatId: { not: null } } }),
+    db.client.count({ where: { contracts: { some: { status: "ACTIVE" } }, telegramVerifiedAt: { not: null }, telegramBlockedAt: null } }),
     // Начисления со сроком за 30 дней, по которым бот писал: доля закрытых.
     db.charge.findMany({
-      where: { dueAt: { gte: addDays(now, -30), lte: startOfDay(now) }, botMessages: { some: { direction: "out" } } },
-      select: { paidAt: true },
+      where: { dueAt: { gte: addDays(now, -30), lte: startOfDay(now) }, botMessages: { some: { status: "SENT", deliveredAt: { not: null } } } },
+      select: { paidAt: true, botMessages: { where: { status: "SENT", deliveredAt: { not: null } }, orderBy: { deliveredAt: "asc" }, take: 1, select: { deliveredAt: true } } },
     }),
   ]);
-  const paidShare = reminded.length ? Math.round((reminded.filter((c) => c.paidAt).length / reminded.length) * 100) : 0;
+  const paidShare = reminded.length ? Math.round((reminded.filter((c) =>
+    c.paidAt && c.botMessages[0]?.deliveredAt && c.paidAt >= c.botMessages[0].deliveredAt).length / reminded.length) * 100) : 0;
   return { reminders, paidShare, linkedClients, activeClients };
 }

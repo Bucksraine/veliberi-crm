@@ -63,7 +63,10 @@ export default async function OverviewPage() {
   const remindedToday = new Set(
     (
       await db.botMessage.findMany({
-        where: { chargeId: { in: k.debts.map((d) => d.oldestChargeId) }, kind: { in: ["overdue", "manual"] }, createdAt: { gte: startOfDay(now) } },
+        where: {
+          chargeId: { in: k.debts.map((d) => d.oldestChargeId) }, kind: { in: ["overdue", "manual_overdue"] },
+          status: "SENT", deliveredAt: { gte: startOfDay(now) },
+        },
         select: { chargeId: true },
       })
     ).map((m) => m.chargeId),

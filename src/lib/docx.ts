@@ -56,7 +56,7 @@ export async function buildContractDocx(f: ContractFields, botUrl: string): Prom
           new Paragraph({ spacing: { before: 720, after: 120 }, children: [run("Напоминания об оплате в Telegram", { bold: true, size: 22 })] }),
           new Paragraph({
             spacing: { after: 120 },
-            children: [run("Отсканируйте QR-код камерой телефона и нажмите «Запустить» — бот будет заранее напоминать о дате и сумме оплаты.", { size: 20 })],
+            children: [run("QR-код открывает бота Велибери. Попросите у оператора персональную ссылку и подтвердите подключение кодом из личного чата.", { size: 20 })],
           }),
           new Paragraph({ children: [new ImageRun({ type: "png", data: qr, transformation: { width: 120, height: 120 } })] }),
           new Paragraph({ children: [run(botUrl, { size: 18 })] }),

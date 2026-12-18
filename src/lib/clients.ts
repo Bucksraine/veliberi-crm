@@ -49,7 +49,7 @@ export async function clientRows(now = new Date()) {
       id: c.id,
       name: c.fullName,
       phone: c.phone,
-      linked: !!c.telegramChatId,
+      linked: !!c.telegramVerifiedAt && !c.telegramBlockedAt,
       tgUsername: c.telegramUsername,
       bike: active?.bike.code ?? null,
       plan: shown ? `${shown.tariff.name} · ${rub(shown.price)}` : "—",

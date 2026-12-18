@@ -2,8 +2,8 @@ import { Prisma } from "@prisma/client";
 import { setTimeout as delay } from "node:timers/promises";
 import { db } from "./db";
 
-/** Reserve the SQLite writer before reading balances or testing whether a bike is free. */
-export async function billingTransaction<T>(work: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+/** Reserve the SQLite writer before any read in a read-modify-write transaction. */
+export async function sqliteWrite<T>(work: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     try {
       return await db.$transaction(async (tx) => {

@@ -32,6 +32,8 @@ model Client {
   telegramChatId String?    @unique
   botLinkCode    String     @unique
   botLinkedAt    DateTime?
+  telegramVerifiedAt DateTime?
+  telegramBlockedAt DateTime?
   note           String     @default("")
   // Мессенджеры и соцсети курьера (заполняет он сам в кабинете или администратор).
   whatsapp       String?
@@ -50,6 +52,8 @@ model Client {
   createdAt      DateTime   @default(now())
   contracts      Contract[]
   botMessages    BotMessage[]
+  telegramLinks TelegramLink[]
+  telegramLinkEvents TelegramLinkEvent[]
   paymentIntents PaymentIntent[]
   cards          PaymentCard[]
   tickets        ServiceTicket[]
@@ -314,7 +318,7 @@ model BotSettings {
   adminDebtDays  Int     @default(3)
   // Через сколько дней просрочки блокировать запуск велосипеда.
   blockAfterDays Int     @default(3)
-  payInstructions String @default("Перевод по СБП на номер +7 900 000-00-00 (Велибери). В комментарии укажите номер велосипеда.")
+  payInstructions String @default("")
 }
 
 model BotMessage {
@@ -328,11 +332,58 @@ model BotMessage {
   status    String   @default("SENT")
   error     String?
   createdAt DateTime @default(now())
+  deliveryKey String? @unique
+  deliveryChatId String?
+  deliveryScope String? // TEST | LIVE
+  deliveryVerifiedAt DateTime?
+  deliveryContractId Int?
+  expectedBalance Int?
+  deliveryMarkup Json?
+  expiresAt DateTime?
+  nextAttemptAt DateTime?
+  firstAttemptAt DateTime?
+  lastAttemptAt DateTime?
+  attempts Int @default(0)
+  deliveredAt DateTime?
+  telegramMessageId String?
   client    Client?  @relation(fields: [clientId], references: [id])
   charge    Charge?  @relation(fields: [chargeId], references: [id])
 
   @@index([createdAt])
   @@index([chargeId, kind])
+  @@index([deliveryScope, status, nextAttemptAt])
+  @@index([deliveryScope, firstAttemptAt])
+  @@index([deliveryScope, deliveryChatId, lastAttemptAt])
+}
+
+model TelegramLink {
+  id            Int       @id @default(autoincrement())
+  clientId      Int
+  digest        String    @unique
+  expiresAt     DateTime
+  createdAt     DateTime  @default(now())
+  issuedBy      Int
+  claimedAt     DateTime?
+  claimedChatId String?
+  approvalDigest String?
+  approvalAttempts Int   @default(0)
+  approvedAt    DateTime?
+  revokedAt     DateTime?
+  client        Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([clientId, expiresAt])
+}
+
+model TelegramLinkEvent {
+  id        Int      @id @default(autoincrement())
+  clientId  Int
+  kind      String
+  actorId   Int?
+  chatId    String?
+  createdAt DateTime @default(now())
+  client    Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([clientId, createdAt])
 }
 
 model Setting {

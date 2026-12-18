@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 import { requireCourier } from "@/lib/courier";
 import { companySettings } from "@/lib/settings";
 import { getBotSettings } from "@/lib/bot/reminders";
-import { botLink } from "@/lib/bot/messages";
+import { botHome } from "@/lib/bot/messages";
 
 export const metadata: Metadata = { title: "Помощь" };
 
@@ -48,7 +48,7 @@ export default async function HelpPage() {
               <span>Горячая линия<br /><span className="m-sub" style={{ fontSize: 12 }}>{company.hotline}</span></span>
             </a>
           ) : null}
-          <a href={botLink(me.botLinkCode)} target="_blank" rel="noreferrer" className="m-action" style={{ minHeight: 104 }}>
+          <a href={botHome} target="_blank" rel="noreferrer" className="m-action" style={{ minHeight: 104 }}>
             <Send size={28} aria-hidden />
             <span>Чат в Telegram<br /><span className="m-sub" style={{ fontSize: 12 }}>ответим в течение 5 минут</span></span>
           </a>

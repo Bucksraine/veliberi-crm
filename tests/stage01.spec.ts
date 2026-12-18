@@ -244,6 +244,16 @@ test("операторская CRM проходит полный сценари�
   await expect(page.locator("form").getByRole("alert")).toContainText("Эта аренда уже перенесена");
   expect(await db.rentalImport.count()).toBe(3);
 
+  const clientForBot = await db.client.findFirstOrThrow({ where: { fullName: "Тестовый Перенос Первый" } });
+  await page.goto(`${origin}/clients/${clientForBot.id}`);
+  const telegramPanel = page.getByRole("region", { name: "Telegram-бот" });
+  await telegramPanel.getByRole("button", { name: "Создать ссылку" }).click();
+  await expect(telegramPanel.getByLabel("Персональная ссылка")).toHaveValue(/^https:\/\/t\.me\/veliberi_rent_bot\?start=[\w-]{43}$/);
+  expect((await db.telegramLink.findFirstOrThrow({ where: { clientId: clientForBot.id } })).revokedAt).toBeNull();
+  await telegramPanel.getByRole("button", { name: "Отозвать ссылку" }).click();
+  await expect(telegramPanel.getByText("Ссылка отозвана", { exact: true })).toBeVisible();
+  expect((await db.telegramLink.findFirstOrThrow({ where: { clientId: clientForBot.id } })).revokedAt).toBeTruthy();
+
   const user = await db.user.findFirstOrThrow();
   await db.user.update({ where: { id: user.id }, data: { passwordHash: "revoked-test-credential" } });
   expect((await page.request.get(`${origin}/api/search?q=stage`)).status()).toBe(401);

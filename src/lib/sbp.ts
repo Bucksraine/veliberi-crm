@@ -54,10 +54,17 @@ export function isValidPayLink(v: string): boolean {
 /** Ссылки СБП выдаёт НСПК (qr.nspk.ru) — по ним банк открывается сразу. */
 export function isNspkLink(v: string): boolean {
   try {
-    return new URL(v).hostname.endsWith("nspk.ru");
+    const url = new URL(v);
+    return url.protocol === "https:" && url.hostname === "qr.nspk.ru" && !url.username && !url.password && !url.port;
   } catch {
     return false;
   }
+}
+
+export async function getApprovedSbpLink(): Promise<string | null> {
+  if (process.env.TELEGRAM_SBP_APPROVED !== "1") return null;
+  const { link } = await getSbp();
+  return link && isNspkLink(link) ? link : null;
 }
 
 export async function saveSbp(image: Buffer, mime: string, link: string | null) {

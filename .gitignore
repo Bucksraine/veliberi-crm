@@ -8,6 +8,8 @@ next-env.d.ts
 *.db-*
 .stage01-cache/
 .stage02-local/
+.stage03-local/
+.env.telegram-test
 playwright-report/
 test-results/
 

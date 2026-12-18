@@ -9,7 +9,8 @@ import { companySettings } from "@/lib/settings";
 import { BotRules } from "./BotRules";
 import { SettingsForms } from "./SettingsForms";
 import { SbpCard } from "./SbpCard";
-import { getSbp, isNspkLink } from "@/lib/sbp";
+import { getApprovedSbpLink, getSbp, isNspkLink } from "@/lib/sbp";
+import { telegramHealth } from "@/lib/bot/health";
 
 export const metadata: Metadata = { title: "Telegram-бот" };
 
@@ -19,31 +20,46 @@ function Rich({ html }: { html: string }) {
   return <>{html.split(/(<b>.*?<\/b>)/g).map((p, i) => (p.startsWith("<b>") ? <b key={i}>{unesc(p.slice(3, -4))}</b> : unesc(p)))}</>;
 }
 
-const KIND: Record<string, string> = { before: "За день", due: "В день оплаты", overdue: "Просрочка", manual: "Вручную", admin: "Администратору", incoming: "От курьера", reply: "Как оплатить" };
+const KIND: Record<string, string> = {
+  before: "За день", due: "В день оплаты", overdue: "Просрочка", manual: "Вручную", manual_overdue: "Вручную",
+  admin: "Администратору", admin_claim: "Заявление об оплате", admin_digest: "Сводка", payment_claim: "Я уже оплатил",
+  incoming: "От курьера", reply: "Как оплатить",
+};
 const STATUS: Record<string, { text: string; tone: string }> = {
-  SENT: { text: "доставлено", tone: "ok" },
+  SENT: { text: "принято Telegram", tone: "ok" },
   SIMULATED: { text: "демо", tone: "grey" },
+  QUEUED: { text: "в очереди", tone: "soon" },
+  RETRY: { text: "ожидает повтора", tone: "soon" },
+  SENDING: { text: "отправляется", tone: "soon" },
+  SKIPPED: { text: "пропущено", tone: "grey" },
+  BLOCKED: { text: "чат недоступен", tone: "debt" },
+  UNKNOWN: { text: "результат неизвестен", tone: "debt" },
   FAILED: { text: "ошибка", tone: "debt" },
 };
 
 export default async function BotPage() {
   const now = new Date();
-  const [stats, settings, debts, log, company, sbp] = await Promise.all([
+  const [stats, settings, debts, log, company, sbp, approvedSbp, health] = await Promise.all([
     botStats(now),
     getBotSettings(),
     debtors(now),
     db.botMessage.findMany({ orderBy: { createdAt: "desc" }, take: 15, include: { client: true } }),
     companySettings(),
     getSbp(),
+    getApprovedSbpLink(),
+    telegramHealth(now),
   ]);
-  const payLabel = sbp.link ? "Оплатить по СБП" : "Оплатить";
+  const payLabel = approvedSbp ? "Оплатить по СБП" : "Как оплатить";
+  const workerText = !health || health.stale ? "Нет свежего отчёта воркера"
+    : health.state === "RUNNING" && !health.pollStale ? health.mode === "test" ? "Воркер подключён · тестовый чат" : "Воркер подключён"
+      : health.state === "CONNECTING" ? "Воркер подключается" : health.state === "OFF" ? "Отправка отключена" : "Воркер ожидает Telegram";
 
   // Превью строим на реальном курьере: первый должник или любой клиент с договором.
   const sample = debts[0]
-    ? { name: debts[0].clientName, bike: debts[0].bikeCode, amount: debts[0].sum }
+    ? { bike: debts[0].bikeCode, amount: debts[0].sum, days: debts[0].hasUndatedOpeningDebt ? undefined : debts[0].days }
     : await db.contract
         .findFirst({ where: { status: "ACTIVE" }, include: { client: true, bike: true } })
-        .then((c) => (c ? { name: c.client.fullName, bike: c.bike.code, amount: c.price } : { name: "Алишер Каримов", bike: "VB-031", amount: 4000 }));
+        .then((c) => ({ bike: c?.bike.code ?? "VB-031", amount: c?.price ?? 4000, days: undefined }));
   const d0 = startOfDay(now);
   const due = addDays(d0, 1);
 
@@ -51,7 +67,7 @@ export default async function BotPage() {
     <main className="main" style={{ gap: 24 }}>
       <div className="titles" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
         <h1 className="h1">Telegram-бот</h1>
-        <span className="sub">Сам напоминает курьерам об оплате. Вам больше не нужно звонить должникам</span>
+        <span className="sub">{workerText}{health && !health.stale ? ` · отчёт в ${fmtTime(new Date(health.at))} МСК` : ""}</span>
       </div>
 
       <div className="kpis" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))" }}>
@@ -66,14 +82,14 @@ export default async function BotPage() {
             <h2 className="h2" style={{ marginBottom: 12 }}>Когда писать курьеру</h2>
             <BotRules settings={settings} />
             <div className="note-box" style={{ marginTop: 12 }}>
-              Курьер подключается к боту один раз — по QR-коду в договоре. Дальше бот знает его велосипед, тариф и дату оплаты из CRM.
+              Персональная ссылка создаётся в карточке арендатора. Подключение подтверждает оператор по коду из личного чата.
             </div>
           </section>
 
           <section aria-label="Оплата по СБП" className="card pad-lg" style={{ display: "flex", flexDirection: "column", gap: 12, boxShadow: "none" }}>
             <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center" }}>
               <h2 className="h2">Оплата по СБП</h2>
-              <span className={`status ${sbp.link ? "ok" : "soon"}`}>{sbp.link ? "кнопка оплаты включена" : "QR не загружен"}</span>
+              <span className={`status ${approvedSbp ? "ok" : "soon"}`}>{approvedSbp ? "кнопка оплаты включена" : sbp.link ? "ожидает подтверждения" : "QR не загружен"}</span>
             </div>
             <SbpCard link={sbp.link} hasImage={sbp.hasImage} nspk={!!sbp.link && isNspkLink(sbp.link)} />
           </section>
@@ -101,22 +117,22 @@ export default async function BotPage() {
                   <>
                     <span className="date">{fmtDayMonthLong(d0)}</span>
                     <div className="bubble">
-                      <Rich html={beforeText({ ...sample, dueAt: due, tariffCode: "week" })} />
+                      <Rich html={beforeText({ ...sample, dueAt: due })} />
                       <time>{settings.sendHour}:00</time>
                     </div>
-                    <div className="bot-buttons"><span>{payLabel}</span><span>Уже оплатил</span></div>
+                    <div className="bot-buttons"><span>{payLabel}</span><span>Я уже оплатил</span></div>
                   </>
                 )}
                 {settings.remindOverdue && (
                   <>
                     <span className="date" style={{ marginTop: 6 }}>{fmtDayMonthLong(addDays(d0, 2))}</span>
                     <div className="bubble">
-                      <Rich html={overdueText({ name: sample.name, bike: sample.bike, debt: sample.amount, days: 1 })} />
+                      <Rich html={overdueText({ bike: sample.bike, debt: sample.amount, days: sample.days })} />
                       <time>{settings.sendHour}:00</time>
                     </div>
                   </>
                 )}
-                <div className="bubble me">Оплатил ✅<time>12:41</time></div>
+                <div className="bubble me">Я уже оплатил<time>12:41</time></div>
               </div>
             </div>
           </div>
@@ -131,10 +147,11 @@ export default async function BotPage() {
             {log.map((m) => (
               <tr key={m.id}>
                 <td className="soft" style={{ whiteSpace: "nowrap" }}>{fmtDayMonth(m.createdAt)} · {fmtTime(m.createdAt)}</td>
-                <td style={{ fontWeight: 600, whiteSpace: "nowrap" }}>{m.client?.fullName ?? (m.kind === "admin" ? "Администратор" : "—")}</td>
+                <td style={{ fontWeight: 600, whiteSpace: "nowrap" }}>{m.client?.fullName ?? (m.kind.startsWith("admin") ? "Администратор" : "—")}</td>
                 <td className="soft" style={{ whiteSpace: "nowrap" }}>{KIND[m.kind] ?? m.kind}</td>
                 <td className="soft" style={{ maxWidth: 420, fontSize: 13 }} title={m.error ?? undefined}><Rich html={m.text} /></td>
-                <td><span className={`status ${STATUS[m.status]?.tone ?? "grey"}`}>{m.direction === "in" ? "входящее" : STATUS[m.status]?.text ?? m.status}</span></td>
+                <td><span className={`status ${STATUS[m.status]?.tone ?? "grey"}`}>{m.direction === "in" ? "входящее" : STATUS[m.status]?.text ?? m.status}</span>
+                  {m.attempts > 0 && <div className="small muted">Попыток · {m.attempts}</div>}</td>
               </tr>
             ))}
           </tbody>

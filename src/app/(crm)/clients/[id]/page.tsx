@@ -8,7 +8,6 @@ import { payStatus } from "@/lib/clients";
 import { fmtDate, fmtDayMonth, fmtTime } from "@/lib/dates";
 import { rub } from "@/lib/money";
 import { maskPassport } from "@/lib/format";
-import { botLink } from "@/lib/bot/messages";
 import { PayButton } from "@/components/PayButton";
 import { ClientEdit } from "./ClientEdit";
 import { BotLink } from "./BotLink";
@@ -48,6 +47,19 @@ export default async function ClientPage({ params }: Params) {
   if (!client) notFound();
 
   const now = new Date();
+  const [telegramLink, telegramEvents] = await Promise.all([
+    db.telegramLink.findFirst({
+      where: { clientId: client.id, approvedAt: null, revokedAt: null, expiresAt: { gt: now } },
+      select: { expiresAt: true, claimedAt: true }, orderBy: { id: "desc" },
+    }),
+    db.telegramLinkEvent.findMany({
+      where: { clientId: client.id }, select: { kind: true, createdAt: true }, orderBy: { id: "desc" }, take: 5,
+    }),
+  ]);
+  const telegramStatus = client.telegramVerifiedAt
+    ? client.telegramBlockedAt ? "доставка заблокирована" : "подключён"
+    : telegramLink?.claimedAt ? "ожидает подтверждения" : telegramLink ? "ссылка выдана"
+      : client.telegramChatId ? "требуется подтверждение" : "не подключён";
   const active = client.contracts.find((c) => c.status === "ACTIVE");
   const open = client.contracts.flatMap((c) => c.charges.filter((ch) => !ch.paidAt));
   const status = payStatus(open, !!active, now);
@@ -97,11 +109,23 @@ export default async function ClientPage({ params }: Params) {
           <section className="card pad" aria-label="Telegram-бот" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
               <h2 className="h2">Telegram-бот</h2>
-              <span className={`status ${client.telegramChatId ? "ok" : "soon"}`}>
-                {client.telegramChatId ? "подключён" : client.telegramUsername ? "ждёт запуска" : "не подключён"}
+              <span className={`status ${telegramStatus === "подключён" ? "ok" : "soon"}`}>
+                {telegramStatus}
               </span>
             </div>
-            <BotLink clientId={client.id} link={botLink(client.botLinkCode)} linked={!!client.telegramChatId} />
+            <BotLink clientId={client.id} hasAccount={!!client.telegramChatId} verified={!!client.telegramVerifiedAt}
+              activeLink={!!telegramLink} awaitingApproval={!!telegramLink?.claimedAt} />
+            {telegramEvents.length > 0 && <details className="small">
+              <summary>История подключения</summary>
+              <ul style={{ margin: "8px 0 0", paddingLeft: 18 }}>
+                {telegramEvents.map((event, index) => <li key={index}>
+                  {fmtDayMonth(event.createdAt)} · {fmtTime(event.createdAt)} · {({
+                    ISSUED: "Ссылка создана", CLAIMED: "Получена заявка", REVOKED: "Ссылка отозвана",
+                    LINKED: "Аккаунт подтверждён", UNLINKED: "Аккаунт отключён",
+                  } as Record<string, string>)[event.kind] ?? event.kind}
+                </li>)}
+              </ul>
+            </details>}
           </section>
         </div>
 

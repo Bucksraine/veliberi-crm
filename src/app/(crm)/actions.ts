@@ -5,8 +5,9 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { requireSession } from "@/lib/auth";
 import { DomainError, importRental, issueBike, MAX_RUBLES, recordPayment, returnBike } from "@/lib/billing";
-import { billingTransaction } from "@/lib/billing-transaction";
+import { sqliteWrite as billingTransaction } from "@/lib/sqlite-write";
 import { remindNow } from "@/lib/bot/reminders";
+import { approveTelegramLink, issueTelegramLink, revokeTelegramLinks } from "@/lib/bot/links";
 import { normalizePassport, normalizePhone, normalizeTgUsername, TG_USERNAME_RE } from "@/lib/format";
 import { Prisma } from "@prisma/client";
 import { syncLock } from "@/lib/payments";
@@ -140,7 +141,8 @@ export async function remindAction(contractId: number): Promise<ActionResult<{ s
   await requireSession();
   try {
     const msg = await remindNow(z.number().int().positive().parse(contractId));
-    if (!msg) return { ok: false, error: "По договору нет неоплаченных начислений" };
+    if (msg.status === "NO_BALANCE") return { ok: false, error: "По договору нет неоплаченных начислений" };
+    if (msg.status === "UNAVAILABLE") return { ok: false, error: "Отправка недоступна для этого арендатора" };
     refreshAll();
     return { ok: true, data: { status: msg.status } };
   } catch (e) {
@@ -162,10 +164,33 @@ export async function updateClientAction(input: z.input<typeof clientSchema>): P
   }
 }
 
-export async function unlinkBotAction(clientId: number): Promise<ActionResult> {
-  await requireSession();
+export async function createBotLinkAction(clientId: number): Promise<ActionResult<{ url: string; expiresAt: string }>> {
+  const operator = await requireSession();
   try {
-    await db.client.update({ where: { id: z.number().int().positive().parse(clientId) }, data: { telegramChatId: null, botLinkedAt: null } });
+    const data = await issueTelegramLink(z.number().int().positive().parse(clientId), operator.uid);
+    refreshAll();
+    return { ok: true, data };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function approveBotLinkAction(clientId: number, code: string): Promise<ActionResult> {
+  const operator = await requireSession();
+  try {
+    const id = z.number().int().positive().parse(clientId);
+    const approved = await approveTelegramLink(id, operator.uid, z.string().regex(/^\d{8}$/).parse(code));
+    refreshAll();
+    return approved ? { ok: true } : { ok: false, error: "Код неверен или ссылка уже недействительна" };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function unlinkBotAction(clientId: number, unlink: boolean): Promise<ActionResult> {
+  const operator = await requireSession();
+  try {
+    await revokeTelegramLinks(z.number().int().positive().parse(clientId), operator.uid, z.boolean().parse(unlink));
     refreshAll();
     return { ok: true };
   } catch (e) {
@@ -180,7 +205,7 @@ const settingsSchema = z.object({
   notifyAdmin: z.boolean().optional(),
   sendHour: z.number().int().min(6).max(22).optional(),
   adminDebtDays: z.number().int().min(1).max(30).optional(),
-  payInstructions: z.string().trim().min(5).max(500).optional(),
+  payInstructions: z.string().trim().max(500).optional(),
 });
 
 export async function updateBotSettingsAction(input: z.input<typeof settingsSchema>): Promise<ActionResult> {

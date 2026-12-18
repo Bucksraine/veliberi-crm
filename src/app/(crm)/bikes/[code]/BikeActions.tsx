@@ -16,7 +16,9 @@ export function BikeActions({ bikeId, code, status, contractId, canRemind, debtT
       const r = await remindAction(contractId!);
       setMsg(
         r.ok
-          ? { ok: true, text: r.data?.status === "SENT" ? "Напоминание отправлено в Telegram" : "Напоминание записано в журнал" }
+          ? { ok: true, text: r.data?.status === "SENT" ? "Напоминание принято Telegram"
+            : ["QUEUED", "RETRY", "SENDING"].includes(r.data?.status ?? "") ? "Напоминание в очереди Telegram"
+              : "Результат напоминания доступен в журнале Telegram" }
           : { ok: false, text: r.error },
       );
     });

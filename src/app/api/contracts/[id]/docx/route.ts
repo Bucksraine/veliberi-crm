@@ -5,7 +5,7 @@ import { getCourierId } from "@/lib/courier";
 import { fmtDate } from "@/lib/dates";
 import { buildContractDocx } from "@/lib/docx";
 import { companySettings } from "@/lib/settings";
-import { botLink } from "@/lib/bot/messages";
+import { botHome } from "@/lib/bot/messages";
 
 export async function GET(_: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const admin = await getSession();
@@ -33,7 +33,7 @@ export async function GET(_: NextRequest, { params }: { params: Promise<{ id: st
       price: c.price,
       tariffCode: c.tariff.code,
     },
-    botLink(c.client.botLinkCode),
+    botHome,
   );
   const name = `Договор_${c.number}_${c.bike.code}.docx`;
   return new NextResponse(new Uint8Array(buf), {
