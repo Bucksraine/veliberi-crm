@@ -13,6 +13,7 @@ import { Prisma } from "@prisma/client";
 import { syncLock } from "@/lib/payments";
 import { decodeQr, isValidPayLink, removeSbp, saveSbp, saveSbpLink, SBP_MAX_BYTES, SBP_MIME } from "@/lib/sbp";
 import { WAREHOUSE } from "@/lib/geo";
+import { isDemo } from "@/lib/demo";
 import { addManualPenalty, correctPenalty } from "@/lib/penalties";
 import { MANUAL_PENALTIES, type ManualPenaltyCode } from "@/lib/penalty-catalog";
 
@@ -351,7 +352,9 @@ export async function addBikeAction(input: z.input<typeof bikeSchema>): Promise<
   try {
     const d = bikeSchema.parse(input);
     if (await db.bike.findUnique({ where: { code: d.code } })) return { ok: false, error: `${d.code} уже есть в парке` };
-    await db.bike.create({ data: { code: d.code, model: d.model || "Электровелосипед", lat: WAREHOUSE.lat, lng: WAREHOUSE.lng } });
+    await db.bike.create({ data: { code: d.code, model: d.model || "Электровелосипед",
+      ...(isDemo() ? { lat: WAREHOUSE.lat, lng: WAREHOUSE.lng, gpsUpdatedAt: new Date() } : {}),
+    } });
     refreshAll();
     return { ok: true, data: { code: d.code } };
   } catch (e) {

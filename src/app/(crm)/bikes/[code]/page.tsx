@@ -11,6 +11,7 @@ import { ParkMap } from "@/components/ParkMap";
 import { GPS_PROVIDER } from "@/lib/gps";
 import { rentalNumber } from "@/lib/rental-label";
 import { BikeActions } from "./BikeActions";
+import { StarlineBikeFacts } from "./StarlineBikeFacts";
 
 type Params = { params: Promise<{ code: string }> };
 
@@ -28,6 +29,7 @@ export default async function BikePage({ params }: Params) {
     include: {
       contracts: { where: { status: "ACTIVE" }, include: { client: true, tariff: true, rentalImport: true, charges: { where: { paidAt: null }, orderBy: { dueAt: "asc" } } } },
       events: { orderBy: { createdAt: "desc" }, take: 8 },
+      starlineDevice: true,
       gpsPoints: { where: { recordedAt: { gte: startOfDay(now) } }, orderBy: { recordedAt: "asc" } },
     },
   });
@@ -76,7 +78,7 @@ export default async function BikePage({ params }: Params) {
   const points = GPS_PROVIDER.demo ? bike.gpsPoints.map((p) => project(p.lat, p.lng)) : [];
   const first = GPS_PROVIDER.demo ? bike.gpsPoints[0] : undefined;
   const startAtWarehouse = first && distanceKm(first.lat, first.lng, WAREHOUSE.lat, WAREHOUSE.lng) < 0.3;
-  const here = projectPct(bike.lat, bike.lng);
+  const here = GPS_PROVIDER.demo && bike.lat !== null && bike.lng !== null ? projectPct(bike.lat, bike.lng) : null;
   const wh = projectPct(WAREHOUSE.lat, WAREHOUSE.lng);
   const rented = bike.status === "RENTED";
   const startPct = first ? projectPct(first.lat, first.lng) : wh;
@@ -106,18 +108,18 @@ export default async function BikePage({ params }: Params) {
           <ParkMap
             alt={`Карта: маршрут ${bike.code}`}
             showCard={false}
-            pins={[
+            pins={here ? [
               {
                 code: bike.code,
                 left: rented ? here.left : wh.left,
                 top: rented ? here.top : wh.top,
                 kind: debt > 0 ? "debt" : rented ? "rent" : "stock",
                 title: bike.code,
-                subtitle: GPS_PROVIDER.demo ? `GPS · ${agoText(bike.gpsUpdatedAt, now)}` : "GPS не подключён",
+                subtitle: bike.gpsUpdatedAt ? `GPS · ${agoText(bike.gpsUpdatedAt, now)}` : "Время GPS неизвестно",
                 label: rented && GPS_PROVIDER.demo ? `${bike.code} сейчас` : bike.code,
-                caption: GPS_PROVIDER.demo ? `GPS · ${agoText(bike.gpsUpdatedAt, now)}` : "GPS не подключён",
+                caption: bike.gpsUpdatedAt ? `GPS · ${agoText(bike.gpsUpdatedAt, now)}` : "Время GPS неизвестно",
               },
-            ]}
+            ] : []}
             route={rented && points.length > 1 ? { points, start: points[0] } : undefined}
             warehouse={
               rented && first
@@ -133,6 +135,7 @@ export default async function BikePage({ params }: Params) {
               <div className="f" key={f.label}><span>{f.label}</span><b>{f.value}</b></div>
             ))}
           </div>
+          {!GPS_PROVIDER.demo && <StarlineBikeFacts bike={bike} now={now} />}
           <div className="card pad" style={{ display: "flex", flexDirection: "column" }}>
             <h2 className="h2" style={{ marginBottom: 10 }}>История</h2>
             {bike.events.map((e) => (

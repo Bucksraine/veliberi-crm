@@ -32,6 +32,7 @@ export async function setGuard(clientId: number, on: boolean, now = new Date()) 
   const bike = c.bike;
   if (on) {
     if (bike.locked) throw new DomainError("Байк заблокирован за долг — сначала оплатите");
+    if (bike.lat === null || bike.lng === null) throw new DomainError("Позиция велосипеда неизвестна");
     if (!(await sendGuardCommand(bike.code, true))) throw new DomainError("Трекер не ответил. Попробуйте ещё раз");
     await db.bike.update({ where: { id: bike.id }, data: { guard: true, guardLat: bike.lat, guardLng: bike.lng, guardAlarmAt: null } });
     await db.bikeEvent.create({ data: { bikeId: bike.id, kind: "note", text: "Курьер поставил байк на охрану", createdAt: now } });
@@ -51,7 +52,7 @@ export async function checkGuards(now = new Date()) {
   });
   let alarms = 0;
   for (const b of bikes) {
-    if (b.guardLat == null || b.guardLng == null) continue;
+    if (b.lat == null || b.lng == null || b.guardLat == null || b.guardLng == null) continue;
     if (distanceKm(b.lat, b.lng, b.guardLat, b.guardLng) < GUARD_RADIUS_KM) continue;
     if (b.guardAlarmAt && now.getTime() - b.guardAlarmAt.getTime() < 10 * 60_000) continue;
     await db.bike.update({ where: { id: b.id }, data: { guardAlarmAt: now } });

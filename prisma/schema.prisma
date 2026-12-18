@@ -160,11 +160,11 @@ model Bike {
   code         String     @unique // VB-031
   status       String     @default("STOCK") // STOCK | RENTED | SERVICE
   model        String     @default("Электровелосипед")
-  lat          Float
-  lng          Float
+  lat          Float?
+  lng          Float?
   battery      Int        @default(100)
   mileageToday Float      @default(0)
-  gpsUpdatedAt DateTime   @default(now())
+  gpsUpdatedAt DateTime?
   // Запуск заблокирован за долг (через GPS-трекер, только когда велосипед стоит).
   locked       Boolean    @default(false)
   lockedAt     DateTime?
@@ -183,6 +183,49 @@ model Bike {
   gpsPoints    GpsPoint[]
   events       BikeEvent[]
   tickets      ServiceTicket[]
+  starlineDevice StarlineDevice?
+}
+
+model StarlineDevice {
+  id            Int      @id @default(autoincrement())
+  externalId    String   @unique
+  alias         String?
+  typeCode      Int?
+  bikeId        Int?     @unique
+  bike          Bike?    @relation(fields: [bikeId], references: [id], onDelete: Restrict)
+  version       Int      @default(0)
+  importedAt    DateTime?
+  lastSeenAt    DateTime
+  missingSince  DateTime?
+  connection    String
+  activityAt    DateTime?
+  lat           Float?
+  lng           Float?
+  fixAt         DateTime?
+  speedKmh      Float?
+  accuracyM     Float?
+  voltageV      Float?
+  trackerPercent Float?
+  telemetryAt    DateTime?
+  detailCheckedAt DateTime?
+  events        StarlineBindingEvent[]
+}
+
+model StarlineBindingEvent {
+  id           Int            @id @default(autoincrement())
+  deviceId     Int
+  device       StarlineDevice @relation(fields: [deviceId], references: [id], onDelete: Restrict)
+  kind         String
+  fromBikeId   Int?
+  fromBikeCode String?
+  toBikeId     Int?
+  toBikeCode   String?
+  actorId      Int
+  actorName    String
+  reason       String?
+  createdAt    DateTime       @default(now())
+
+  @@index([deviceId, id])
 }
 
 model Contract {

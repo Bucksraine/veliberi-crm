@@ -9,6 +9,9 @@ import { GPS_PROVIDER } from "@/lib/gps";
 import { RowLink } from "@/components/RowLink";
 import { SearchInput } from "@/components/SearchInput";
 import { AddBike } from "./AddBike";
+import { StarlineManager } from "./StarlineManager";
+import { starlineHealth } from "@/lib/starline-sync";
+import { gpsLabel } from "@/lib/starline-view";
 
 export const metadata: Metadata = { title: "Велосипеды и GPS" };
 
@@ -19,9 +22,11 @@ export default async function BikesPage({ searchParams }: { searchParams: Promis
   const filter: Filter = (["rent", "stock", "debt"] as const).find((f) => f === sp.f) ?? "all";
   const q = (sp.q ?? "").trim().toLowerCase();
   const now = new Date();
-  const [bikes, debts] = await Promise.all([
-    db.bike.findMany({ include: { contracts: { where: { status: "ACTIVE" }, include: { client: true } } }, orderBy: { code: "asc" } }),
+  const [bikes, debts, sync] = await Promise.all([
+    db.bike.findMany({ include: { contracts: { where: { status: "ACTIVE" }, include: { client: true } },
+      starlineDevice: { select: { connection: true, missingSince: true, lastSeenAt: true } } }, orderBy: { code: "asc" } }),
     debtors(now),
+    starlineHealth(),
   ]);
   const debtByBike = new Map(debts.map((d) => [d.bikeCode, d]));
   const rows = bikes
@@ -45,9 +50,12 @@ export default async function BikesPage({ searchParams }: { searchParams: Promis
       <div className="page-head">
         <div className="titles">
           <h1 className="h1">Велосипеды и GPS</h1>
-          <span className="sub">{GPS_PROVIDER.name}{GPS_PROVIDER.demo ? " · демо-данные" : ""}</span>
+          <span className="sub">{sync.lastSuccess && !GPS_PROVIDER.demo ? "StarLine · мониторинг" : GPS_PROVIDER.name}{GPS_PROVIDER.demo ? " · демо-данные" : ""}</span>
         </div>
-        <AddBike suggested={`VB-${String(maxN + 1).padStart(3, "0")}`} />
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+          {!GPS_PROVIDER.demo && <StarlineManager />}
+          <AddBike suggested={`VB-${String(maxN + 1).padStart(3, "0")}`} />
+        </div>
       </div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center" }}>
         <Suspense><SearchInput placeholder="Номер велосипеда или арендатор" /></Suspense>
@@ -81,7 +89,9 @@ export default async function BikesPage({ searchParams }: { searchParams: Promis
                 <td style={{ fontWeight: 600 }}>{b.client ? <Link href={`/clients/${b.client.id}`} style={{ color: "inherit" }}>{b.client.fullName}</Link> : <span className="muted">—</span>}</td>
                 <td className="soft" style={{ color: GPS_PROVIDER.demo && b.battery < 20 ? "var(--red-700)" : undefined }}>{GPS_PROVIDER.demo ? `${b.battery}%` : "—"}</td>
                 <td className="soft">{b.status === "RENTED" && GPS_PROVIDER.demo ? `${Math.round(b.mileageToday)} км` : "—"}</td>
-                <td className="soft">{b.status === "RENTED" ? GPS_PROVIDER.demo ? agoText(b.gpsUpdatedAt, now) : "—" : "на складе"}</td>
+                <td className="soft">{GPS_PROVIDER.demo
+                  ? b.status === "RENTED" && b.gpsUpdatedAt ? agoText(b.gpsUpdatedAt, now) : "на складе"
+                  : b.starlineDevice ? gpsLabel(b.starlineDevice, sync.status, now) : "—"}</td>
               </RowLink>
             ))}
           </tbody>

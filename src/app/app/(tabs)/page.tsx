@@ -54,7 +54,8 @@ async function RiderHome({ me, acc }: { me: Me; acc: Acc }) {
   const km = rangeKm(bike.battery, bike.bikeModel?.rangeKm);
   const cell = bike.battery < 15 ? "crit" : bike.battery < 35 ? "low" : "";
   const alarm = bike.guard && bike.guardAlarmAt && Date.now() - bike.guardAlarmAt.getTime() < 3600_000;
-  const markers: AppMarker[] = [{ lat: bike.lat, lng: bike.lng, label: bike.code, kind: bike.locked ? "bike-locked" : acc.debt ? "bike-debt" : "bike" }];
+  const markers: AppMarker[] = bike.lat === null || bike.lng === null ? []
+    : [{ lat: bike.lat, lng: bike.lng, label: bike.code, kind: bike.locked ? "bike-locked" : acc.debt ? "bike-debt" : "bike" }];
 
   return (
     <>
@@ -91,7 +92,7 @@ async function RiderHome({ me, acc }: { me: Me; acc: Acc }) {
             </span>
             <span style={{ flex: 1 }} />
             {bike.guard && <span className="m-pill green"><ShieldCheck size={14} aria-hidden /> охрана</span>}
-            <span className="m-pill"><Satellite size={14} aria-hidden /> {agoText(bike.gpsUpdatedAt).replace(" назад", "")}</span>
+            {bike.gpsUpdatedAt && <span className="m-pill"><Satellite size={14} aria-hidden /> {agoText(bike.gpsUpdatedAt).replace(" назад", "")}</span>}
           </div>
 
           <div className="m-photo-stage">

@@ -30,6 +30,12 @@ export function isolatedEnvironment(file: string): NodeJS.ProcessEnv {
     TELEGRAM_SBP_APPROVED: "0",
     TELEGRAM_BOT_USERNAME: "",
     TELEGRAM_ADMIN_CHAT_ID: "",
+    STARLINE_MODE: "off",
+    STARLINE_USER_TOKEN: "",
+    STARLINE_APP_ID: "",
+    STARLINE_APP_SECRET: "",
+    STARLINE_LOGIN: "",
+    STARLINE_PASSWORD_SHA1: "",
     NEXT_TELEMETRY_DISABLED: "1",
     CHECKPOINT_DISABLE: "1",
   };

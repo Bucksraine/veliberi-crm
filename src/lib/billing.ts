@@ -7,6 +7,7 @@ import { periodWords } from "./billing-words";
 import { sqliteWrite as billingTransaction } from "./sqlite-write";
 import { nextContractNumber } from "./contract-sequence";
 import { balanceOf, debtWhere, outstanding, type Balance } from "./balance";
+import { isDemo } from "./demo";
 
 type Tx = Prisma.TransactionClient;
 
@@ -389,7 +390,7 @@ export async function returnBike(bikeId: number, now = new Date(), actor?: { id:
     await tx.charge.deleteMany({ where: { id: { in: cancelled.map((charge) => charge.id) } } });
     await tx.bike.update({
       where: { id: bikeId },
-      data: { status: "STOCK", lat: WAREHOUSE.lat, lng: WAREHOUSE.lng, gpsUpdatedAt: now },
+      data: { status: "STOCK", ...(isDemo() ? { lat: WAREHOUSE.lat, lng: WAREHOUSE.lng, gpsUpdatedAt: now } : {}) },
     });
     const debt = await tx.charge.findMany({ where: { contractId: contract.id, paidAt: null } });
     const sum = balanceOf(debt).total;

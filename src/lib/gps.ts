@@ -1,6 +1,6 @@
 import { db } from "./db";
 import { addDays, startOfDay } from "./dates";
-import { clampToMap, distanceKm } from "./geo";
+import { clampToMap, distanceKm, WAREHOUSE } from "./geo";
 import { isDemo } from "./demo";
 
 /**
@@ -18,13 +18,15 @@ type Position = { bikeId: number; lat: number; lng: number; battery: number; at:
 async function fetchPositions(now: Date): Promise<Position[]> {
   const bikes = await db.bike.findMany({ where: { status: "RENTED" } });
   return bikes.map((b) => {
+    const lat = b.lat ?? WAREHOUSE.lat;
+    const lng = b.lng ?? WAREHOUSE.lng;
     const battery = b.battery <= 12 ? 96 : Math.max(5, b.battery - (Math.random() < 0.5 ? 1 : 0));
     // Заблокированный стоит; остальные иногда паркуются (курьер на заказе).
-    if (b.locked || b.guard || Math.random() < 0.35) return { bikeId: b.id, lat: b.lat, lng: b.lng, battery, at: now };
+    if (b.locked || b.guard || Math.random() < 0.35) return { bikeId: b.id, lat, lng, battery, at: now };
     // Случайное блуждание до ~250 м за тик, с лёгким «дрейфом», чтобы маршрут не дрожал на месте.
     const step = 0.0022;
     const angle = ((b.id * 37 + now.getMinutes() * 7) % 360) * (Math.PI / 180) + (Math.random() - 0.5) * 1.6;
-    const next = clampToMap(b.lat + Math.sin(angle) * step * Math.random(), b.lng + Math.cos(angle) * step * 1.7 * Math.random());
+    const next = clampToMap(lat + Math.sin(angle) * step * Math.random(), lng + Math.cos(angle) * step * 1.7 * Math.random());
     return { bikeId: b.id, lat: next.lat, lng: next.lng, battery, at: now };
   });
 }
@@ -60,8 +62,8 @@ export async function syncGps(now = new Date()) {
   const today = startOfDay(now);
   for (const p of positions) {
     const bike = await db.bike.findUniqueOrThrow({ where: { id: p.bikeId } });
-    const dist = distanceKm(bike.lat, bike.lng, p.lat, p.lng);
-    const sameDay = bike.gpsUpdatedAt >= today;
+    const dist = bike.lat === null || bike.lng === null ? 0 : distanceKm(bike.lat, bike.lng, p.lat, p.lng);
+    const sameDay = bike.gpsUpdatedAt !== null && bike.gpsUpdatedAt >= today;
     await db.bike.update({
       where: { id: p.bikeId },
       data: {

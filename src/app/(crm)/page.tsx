@@ -42,11 +42,12 @@ export default async function OverviewPage() {
   const notes = await notices(k.debts, now);
   const debtByBike = new Map(k.debts.map((d) => [d.bikeCode, d]));
 
-  const pins: MapPin[] = bikes.map((b) => {
+  const pins: MapPin[] = bikes.flatMap((b) => {
+    if (!GPS_PROVIDER.demo || b.lat === null || b.lng === null || !b.gpsUpdatedAt) return [];
     const client = b.contracts[0]?.client;
     const debt = debtByBike.get(b.code);
     const pos = projectPct(b.lat, b.lng);
-    return {
+    return [{
       code: b.code,
       left: pos.left,
       top: pos.top,
@@ -55,7 +56,7 @@ export default async function OverviewPage() {
       subtitle: debt
         ? `Долг ${rub(debt.sum)} · ${debt.balance.penalties === debt.sum ? "штрафы" : debt.hasUndatedOpeningDebt ? "включает начальный долг" : daysText(debt.days)}${GPS_PROVIDER.demo ? ` · GPS обновлён ${agoText(b.gpsUpdatedAt, now)}` : ""}`
         : GPS_PROVIDER.demo ? `В аренде · заряд ${b.battery}% · GPS обновлён ${agoText(b.gpsUpdatedAt, now)}` : "В аренде · GPS не подключён",
-    };
+    }];
   });
   const wh = projectPct(WAREHOUSE.lat, WAREHOUSE.lng);
 

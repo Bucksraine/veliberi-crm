@@ -319,6 +319,46 @@ test("операторская CRM проходит полный сценари�
   expect(await db.penalty.count()).toBe(1);
   expect(await db.penaltyCorrection.count()).toBe(1);
 
+  const fleetNames = ["Синтетический трекер 051", "Синтетический трекер 052"];
+  await db.starlineDevice.createMany({ data: fleetNames.map((alias, index) => ({
+    externalId: "90000520" + index, alias, typeCode: 139, lastSeenAt: new Date(), connection: "OFFLINE",
+  })) });
+  const existingBike = await db.bike.findUniqueOrThrow({ where: { code: "VB-916" } });
+  const contractCount = await db.contract.count();
+  await page.goto(`${origin}/bikes`);
+  await page.getByRole("button", { name: "Импорт StarLine", exact: true }).click();
+  const fleetDialog = page.getByRole("dialog", { name: "Предпросмотр импорта StarLine" });
+  await fleetDialog.getByRole("checkbox", { name: "Выбрать все" }).check();
+  await fleetDialog.getByLabel("Действие · " + fleetNames[0]).selectOption("create");
+  await fleetDialog.getByLabel("Внутренний номер · " + fleetNames[0]).fill("VB-941");
+  await fleetDialog.getByLabel("Действие · " + fleetNames[1]).selectOption("existing");
+  await fleetDialog.getByLabel("Велосипед · " + fleetNames[1]).selectOption(String(existingBike.id));
+  await fleetDialog.getByRole("button", { name: "Импортировать · 2" }).click();
+  await expect(fleetDialog).toBeHidden();
+  await expect(page.getByText("VB-941", { exact: true })).toBeVisible();
+  expect(await db.contract.count()).toBe(contractCount);
+  const importedBike = await db.bike.findUniqueOrThrow({ where: { code: "VB-941" } });
+  expect(importedBike.lat).toBeNull();
+  expect(importedBike.gpsUpdatedAt).toBeNull();
+  expect((await db.starlineDevice.findUniqueOrThrow({ where: { bikeId: existingBike.id } })).alias).toBe(fleetNames[1]);
+  await openImport();
+  await page.getByLabel("ФИО клиента").fill("Тестовый Импорт Старлайн");
+  await page.getByLabel("Паспорт").fill("00 00 000052");
+  await page.getByLabel("Телефон", { exact: true }).fill("+7 000 000-00-52");
+  await page.getByLabel("Велосипед", { exact: true }).selectOption(String(importedBike.id));
+  await page.getByLabel("Номер бумажного договора").fill("БУМ-STARLINE");
+  await page.getByLabel("Фактическое начало аренды").fill(mskDateInput(addDays(today, -10)));
+  await page.getByLabel("Дата следующего начисления").fill(mskDateInput(addDays(today, 9)));
+  await page.getByRole("button", { name: "Перенести аренду", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Тестовый Импорт Старлайн" })).toBeVisible();
+  await stop();
+  await start();
+  await page.goto(`${origin}/bikes/VB-941`);
+  await expect(page.getByRole("region", { name: "GPS StarLine" })).toContainText(fleetNames[0]);
+  await expect(page.getByRole("region", { name: "GPS StarLine" })).toContainText("StarLine не на связи");
+  await expect(page.getByText("В аренде", { exact: true })).toBeVisible();
+  expect(await db.starlineBindingEvent.count()).toBe(2);
+
   const user = await db.user.findFirstOrThrow();
   await db.user.update({ where: { id: user.id }, data: { passwordHash: "revoked-test-credential" } });
   expect((await page.request.get(`${origin}/api/search?q=stage`)).status()).toBe(401);
