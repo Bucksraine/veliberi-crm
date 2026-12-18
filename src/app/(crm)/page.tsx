@@ -53,7 +53,7 @@ export default async function OverviewPage() {
       kind: debt ? "debt" : "rent",
       title: `${b.code} · ${client ? shortName(client.fullName) : "—"}`,
       subtitle: debt
-        ? `Долг ${rub(debt.sum)} · ${debt.hasUndatedOpeningDebt ? "включает начальный долг" : daysText(debt.days)}${GPS_PROVIDER.demo ? ` · GPS обновлён ${agoText(b.gpsUpdatedAt, now)}` : ""}`
+        ? `Долг ${rub(debt.sum)} · ${debt.balance.penalties === debt.sum ? "штрафы" : debt.hasUndatedOpeningDebt ? "включает начальный долг" : daysText(debt.days)}${GPS_PROVIDER.demo ? ` · GPS обновлён ${agoText(b.gpsUpdatedAt, now)}` : ""}`
         : GPS_PROVIDER.demo ? `В аренде · заряд ${b.battery}% · GPS обновлён ${agoText(b.gpsUpdatedAt, now)}` : "В аренде · GPS не подключён",
     };
   });

@@ -252,7 +252,7 @@ model Charge {
   periodEnd   DateTime
   dueAt       DateTime // день оплаты (полночь МСК, в UTC)
   amount      Int
-  kind        String       @default("RENT") // RENT | OPENING_BALANCE
+  kind        String       @default("RENT") // RENT | OPENING_BALANCE | PENALTY
   paid        Int          @default(0)
   paidAt      DateTime? // когда закрыто полностью
   // Курьер нажал «Уже оплатил» в боте — ждёт подтверждения администратора.
@@ -263,11 +263,45 @@ model Charge {
   contract    Contract     @relation(fields: [contractId], references: [id])
   payments    Payment[]
   botMessages BotMessage[]
+  penalty     Penalty?
 
-  @@unique([contractId, periodStart, kind])
+  // The migration also keeps a partial unique index for non-penalty periods.
+  @@index([contractId, periodStart, kind])
   @@index([dueAt])
 }
 
+model Penalty {
+  id              Int       @id @default(autoincrement())
+  chargeId        Int       @unique
+  eventKey        String    @unique
+  requestId       String?   @unique
+  code            String
+  basis           String
+  occurredAt      DateTime
+  originalAmount  Int
+  actorId         Int?
+  actorName       String
+  policyRevision  String?
+  windowEnd       DateTime?
+  createdAt       DateTime  @default(now())
+  charge          Charge    @relation(fields: [chargeId], references: [id], onDelete: Restrict)
+  corrections     PenaltyCorrection[]
+}
+
+model PenaltyCorrection {
+  id          Int      @id @default(autoincrement())
+  penaltyId   Int
+  requestId   String   @unique
+  before     Int
+  after      Int
+  basis      String
+  actorId    Int
+  actorName  String
+  createdAt  DateTime @default(now())
+  penalty    Penalty  @relation(fields: [penaltyId], references: [id], onDelete: Restrict)
+
+  @@index([penaltyId, createdAt])
+}
 model Payment {
   id         Int      @id @default(autoincrement())
   contractId Int
@@ -370,6 +404,9 @@ model BotMessage {
   deliveryVerifiedAt DateTime?
   deliveryContractId Int?
   expectedBalance Int?
+  expectedBalanceParts String?
+  expectedRenewalId Int?
+  expectedRenewalBalance Int?
   deliveryMarkup Json?
   expiresAt DateTime?
   nextAttemptAt DateTime?

@@ -292,6 +292,33 @@ test("операторская CRM проходит полный сценари�
   await expect(telegramPanel.getByText("Ссылка отозвана", { exact: true })).toBeVisible();
   expect((await db.telegramLink.findFirstOrThrow({ where: { clientId: clientForBot.id } })).revokedAt).toBeTruthy();
 
+  const penaltyContract = await db.contract.findFirstOrThrow({ where: { clientId: clientForBot.id } });
+  await page.goto(`${origin}/contracts/${penaltyContract.id}`);
+  const penalties = page.getByRole("region", { name: "Штрафы по договору" });
+  await penalties.getByRole("button", { name: "Начислить штраф" }).click();
+  await page.getByLabel("Вид штрафа").selectOption("TAMPERING");
+  await page.getByLabel("Основание начисления").fill("Синтетический акт 041");
+  await page.getByRole("dialog").getByRole("button", { name: "Подтвердить" }).click();
+  await expect(penalties.getByText(/Вскрытие или изменение конструкции · 5.000/)).toBeVisible();
+  await penalties.getByRole("button", { name: "Отметить оплату" }).click();
+  await page.getByLabel("Сумма, ₽").fill("300");
+  await page.getByRole("button", { name: "Принять оплату" }).click();
+  await expect(penalties.getByText(/Остаток 4.700/)).toBeVisible();
+  await penalties.getByRole("button", { name: "Уменьшить штраф" }).click();
+  await page.getByLabel("Новая сумма штрафа, ₽").fill("300");
+  await page.getByLabel("Основание корректировки").fill("Синтетическая сверка");
+  await page.getByRole("dialog").getByRole("button", { name: "Подтвердить" }).click();
+  await penalties.getByText("История корректировок", { exact: true }).click();
+  await expect(penalties.getByText(/Синтетическая сверка/)).toBeVisible();
+  expect(await db.penaltyCorrection.count()).toBe(1);
+  expect((await db.payment.findFirstOrThrow({ where: { contractId: penaltyContract.id } })).amount).toBe(300);
+  await stop();
+  await start();
+  await page.reload();
+  await expect(penalties.getByText("История корректировок", { exact: true })).toBeVisible();
+  expect(await db.penalty.count()).toBe(1);
+  expect(await db.penaltyCorrection.count()).toBe(1);
+
   const user = await db.user.findFirstOrThrow();
   await db.user.update({ where: { id: user.id }, data: { passwordHash: "revoked-test-credential" } });
   expect((await page.request.get(`${origin}/api/search?q=stage`)).status()).toBe(401);

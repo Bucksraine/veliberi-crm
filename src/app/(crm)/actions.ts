@@ -13,6 +13,8 @@ import { Prisma } from "@prisma/client";
 import { syncLock } from "@/lib/payments";
 import { decodeQr, isValidPayLink, removeSbp, saveSbp, saveSbpLink, SBP_MAX_BYTES, SBP_MIME } from "@/lib/sbp";
 import { WAREHOUSE } from "@/lib/geo";
+import { addManualPenalty, correctPenalty } from "@/lib/penalties";
+import { MANUAL_PENALTIES, type ManualPenaltyCode } from "@/lib/penalty-catalog";
 
 export type ActionResult<T = unknown> = { ok: true; data?: T } | { ok: false; error: string; fields?: Record<string, string> };
 
@@ -121,6 +123,47 @@ export async function recordPaymentAction(input: z.input<typeof paySchema>): Pro
     if (e instanceof DomainError || e instanceof z.ZodError) return fail(e);
     console.error("Регистрация оплаты", e);
     throw new Error("Не удалось подтвердить результат оплаты");
+  }
+}
+
+const penaltyFields = {
+  contractId: z.number().int().positive(),
+  basis: z.string().trim().min(1, "Укажите основание").max(500),
+  requestId: z.uuid(),
+};
+const addPenaltySchema = z.object({
+  ...penaltyFields,
+  code: z.enum(Object.keys(MANUAL_PENALTIES) as [ManualPenaltyCode, ...ManualPenaltyCode[]]),
+  occurredAt: dateField,
+});
+const correctPenaltySchema = z.object({
+  ...penaltyFields,
+  penaltyId: z.number().int().positive(),
+  amount: z.number().int().nonnegative().max(MAX_RUBLES),
+  expectedAmount: z.number().int().positive().max(MAX_RUBLES),
+});
+
+export async function addManualPenaltyAction(input: z.input<typeof addPenaltySchema>): Promise<ActionResult> {
+  const operator = await requireSession();
+  try {
+    await addManualPenalty(addPenaltySchema.parse(input), operator);
+    refreshAll();
+    return { ok: true };
+  } catch (error) {
+    if (error instanceof DomainError || error instanceof z.ZodError) return fail(error);
+    throw new Error("Не удалось подтвердить начисление штрафа");
+  }
+}
+
+export async function correctPenaltyAction(input: z.input<typeof correctPenaltySchema>): Promise<ActionResult> {
+  const operator = await requireSession();
+  try {
+    await correctPenalty(correctPenaltySchema.parse(input), operator);
+    refreshAll();
+    return { ok: true };
+  } catch (error) {
+    if (error instanceof DomainError || error instanceof z.ZodError) return fail(error);
+    throw new Error("Не удалось подтвердить корректировку штрафа");
   }
 }
 

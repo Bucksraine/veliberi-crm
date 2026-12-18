@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { db } from "../db";
-import { startOfDay } from "../dates";
+import { balanceOf, outstanding, payableWhere } from "../balance";
 import { rub } from "../money";
 import { sqliteWrite } from "../sqlite-write";
 import type { ActiveTelegramPolicy } from "./config";
@@ -17,12 +17,13 @@ export async function paymentSelection(chatId: string, selection: PaymentSelecti
   });
   if (!anchor) return null;
   const charges = selection.kind === "charge" ? [anchor] : await tx.charge.findMany({
-    where: { contractId: anchor.contractId, paidAt: null, dueAt: { lt: startOfDay(now) } },
+    where: { contractId: anchor.contractId, paidAt: null, ...payableWhere(now) },
     orderBy: [{ dueAt: "asc" }, { id: "asc" }],
   });
-  const open = charges.filter((charge) => charge.paid < charge.amount);
+  const open = charges.filter((charge) => outstanding(charge));
+  const balance = balanceOf(open);
   return {
-    amount: open.reduce((sum, charge) => sum + charge.amount - charge.paid, 0), chargeId: open[0]?.id,
+    amount: balance.total, balance, chargeId: open[0]?.id,
     contractId: anchor.contractId, clientId: anchor.contract.clientId, bike: anchor.contract.bike.code, open,
   };
 }

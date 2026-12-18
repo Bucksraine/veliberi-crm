@@ -74,7 +74,9 @@ export async function clientCards(clientId: number) {
 /** Распределение суммы по открытым начислениям всех договоров клиента — от старых к новым. */
 export async function payClientDebt(clientId: number, amount: number, method: string, by: string) {
   requireDemoBank();
-  const open = await db.charge.findMany({ where: { paidAt: null, contract: { clientId } }, orderBy: { dueAt: "asc" } });
+  const open = await db.charge.findMany({ where: { paidAt: null, contract: { clientId },
+    ...(method === "autopay" ? { kind: { not: "PENALTY" } } : {}),
+  }, orderBy: { dueAt: "asc" } });
   let left = amount;
   const touched = new Set<number>();
   for (const c of open) {
@@ -191,7 +193,7 @@ export async function syncLock(bikeId: number, now = new Date()) {
   const contract = bike.contracts[0];
   const s = await getBotSettings();
   const overdue = contract
-    ? await db.charge.findMany({ where: { contractId: contract.id, paidAt: null, dueAt: { lt: startOfDay(now) } }, orderBy: { dueAt: "asc" } })
+    ? await db.charge.findMany({ where: { contractId: contract.id, kind: { not: "PENALTY" }, paidAt: null, dueAt: { lt: startOfDay(now) } }, orderBy: { dueAt: "asc" } })
     : [];
   const days = overdue.length ? overdueDays(overdue[0].dueAt, now) : 0;
   const shouldLock = !!contract && days >= s.blockAfterDays;
@@ -230,15 +232,16 @@ export async function syncAllLocks(now = new Date()) {
 export async function runAutopay(now = new Date()) {
   if (!isDemo()) return 0;
   const today = startOfDay(now);
+  const autoCharge = { kind: { not: "PENALTY" }, paidAt: null, dueAt: { lte: today } };
   const clients = await db.client.findMany({
-    where: { autopay: true, cards: { some: { isDefault: true } }, contracts: { some: { charges: { some: { paidAt: null, dueAt: { lte: today } } } } } },
+    where: { autopay: true, cards: { some: { isDefault: true } }, contracts: { some: { charges: { some: autoCharge } } } },
     include: { cards: { where: { isDefault: true } } },
   });
   let paid = 0;
   for (const c of clients) {
     if (await db.paymentIntent.findFirst({ where: { clientId: c.id, method: "autopay", createdAt: { gte: today } } })) continue;
     const card = c.cards[0];
-    const due = await db.charge.findMany({ where: { paidAt: null, dueAt: { lte: today }, contract: { clientId: c.id } } });
+    const due = await db.charge.findMany({ where: { ...autoCharge, contract: { clientId: c.id } } });
     const amount = due.reduce((s, ch) => s + ch.amount - ch.paid, 0);
     if (amount <= 0) continue;
     const intent = await db.paymentIntent.create({ data: { clientId: c.id, amount, method: "autopay", cardId: card.id } });

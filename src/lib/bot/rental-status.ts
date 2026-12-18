@@ -1,7 +1,8 @@
 import { db } from "../db";
 import { fmtDate, startOfDay } from "../dates";
 import { rub } from "../money";
-import { escapeTelegram } from "./messages";
+import { balanceOf, isDebt, isPayable, outstanding } from "../balance";
+import { balanceText, escapeTelegram } from "./messages";
 
 export async function rentalStatus(clientId: number, now = new Date()) {
   const contracts = await db.contract.findMany({
@@ -13,8 +14,9 @@ export async function rentalStatus(clientId: number, now = new Date()) {
   });
   const today = startOfDay(now);
   return contracts.map((contract) => {
-    const open = contract.charges.filter((charge) => charge.paid < charge.amount);
-    const overdue = open.filter((charge) => charge.dueAt < today);
+    const open = contract.charges.filter((charge) => outstanding(charge));
+    const overdue = balanceOf(open.filter((charge) => isDebt(charge, now)));
+    const payable = balanceOf(open.filter((charge) => isPayable(charge, now)));
     const upcoming = open.find((charge) => charge.dueAt >= today && charge.kind === "RENT");
     const last = contract.charges.findLast((charge) => charge.kind === "RENT");
     const next = contract.status === "ACTIVE"
@@ -23,7 +25,7 @@ export async function rentalStatus(clientId: number, now = new Date()) {
       : null;
     return {
       bike: contract.bike.code, tariff: contract.tariff.name, periodDays: contract.periodDays, price: contract.price,
-      closed: contract.status !== "ACTIVE", debt: overdue.reduce((sum, c) => sum + c.amount - c.paid, 0), next,
+      closed: contract.status !== "ACTIVE", debt: overdue.total, payable, next,
     };
   });
 }
@@ -35,8 +37,16 @@ export async function rentalStatusText(clientId: number, now = new Date()): Prom
     `<b>${escapeTelegram(rental.bike)}</b> · ${rental.closed ? "аренда закрыта" : "действующая аренда"}`,
     `${escapeTelegram(rental.tariff)} · ${rub(rental.price)} за ${rental.periodDays} дн.`,
     rental.debt ? `Текущий долг — <b>${rub(rental.debt)}</b>.` : "Просроченной задолженности нет.",
+    rental.payable.total ? `${balanceText(rental.payable)} Всего к оплате — <b>${rub(rental.payable.total)}</b>.` : null,
     rental.next ? `Следующая оплата — ${fmtDate(rental.next.date)}, ${rub(rental.next.amount)}.` : null,
   ].filter(Boolean).join("\n"));
   if (rentals.length > 12) list.push("Остальные аренды уточните у оператора.");
+  if (rentals.length > 1) {
+    const totals = rentals.reduce((sum, { payable }) => ({
+      rent: sum.rent + payable.rent, penalties: sum.penalties + payable.penalties, opening: sum.opening + payable.opening,
+      total: sum.total + payable.total,
+    }), { rent: 0, penalties: 0, opening: 0, total: 0 });
+    if (totals.total) list.push(`По всем договорам: ${balanceText(totals)} Всего к оплате — <b>${rub(totals.total)}</b>.`);
+  }
   return list.join("\n\n");
 }

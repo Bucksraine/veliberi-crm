@@ -12,6 +12,7 @@ import { PayButton } from "@/components/PayButton";
 import { ClientEdit } from "./ClientEdit";
 import { BotLink } from "./BotLink";
 import { rentalNumber } from "@/lib/rental-label";
+import { balanceOf, isDebt } from "@/lib/balance";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -63,6 +64,7 @@ export default async function ClientPage({ params }: Params) {
   const active = client.contracts.find((c) => c.status === "ACTIVE");
   const open = client.contracts.flatMap((c) => c.charges.filter((ch) => !ch.paidAt));
   const status = payStatus(open, !!active, now);
+  const balance = balanceOf(open.filter((charge) => isDebt(charge, now)));
   const charges = client.contracts
     .flatMap((c) => c.charges.map((ch) => ({ ...ch, bike: c.bike.code })))
     .sort((a, b) => {
@@ -162,6 +164,10 @@ export default async function ClientPage({ params }: Params) {
 
           <section className="card table-wrap" aria-label="Начисления и оплаты">
             <h2 className="h2" style={{ padding: "22px 20px 6px" }}>Начисления и оплаты</h2>
+            {balance.penalties > 0 && <div className="soft small" style={{ padding: "4px 20px 8px" }}>
+              Аренда {rub(balance.rent)} · Штрафы {rub(balance.penalties)}
+              {balance.opening > 0 && ` · Начальный долг ${rub(balance.opening)}`} · Всего {rub(balance.total)}
+            </div>}
             <table className="table">
               <thead>
                 <tr><th>Срок</th><th>Велосипед</th><th>Сумма</th><th>Статус</th><th><span className="sr-only">Действие</span></th></tr>
@@ -172,10 +178,12 @@ export default async function ClientPage({ params }: Params) {
                   const left = ch.amount - ch.paid;
                   return (
                     <tr key={ch.id}>
-                      <td className="soft">{ch.kind === "OPENING_BALANCE" ? "Начальный долг" : fmtDayMonth(ch.dueAt)}</td>
+                      <td className="soft">{ch.kind === "OPENING_BALANCE" ? "Начальный долг" : ch.kind === "PENALTY"
+                        ? <Link className="link" href={`/contracts/${ch.contractId}#penalties`}>Штраф · {fmtDayMonth(ch.dueAt)}</Link>
+                        : fmtDayMonth(ch.dueAt)}</td>
                       <td className="soft">{ch.bike}</td>
                       <td className="num">{rub(ch.amount)}{ch.paid > 0 && left > 0 ? <span className="muted small" style={{ fontWeight: 500 }}> · внесено {rub(ch.paid)}</span> : null}</td>
-                      <td><span className={`status ${st.tone}`}>{st.text}</span></td>
+                      <td><span className={`status ${st.tone}`}>{ch.kind === "PENALTY" && ch.amount === 0 ? "Списан" : st.text}</span></td>
                       <td style={{ textAlign: "right", padding: "8px 20px" }}>
                         {left > 0 && <PayButton chargeId={ch.id} left={left} who={client.fullName} />}
                       </td>

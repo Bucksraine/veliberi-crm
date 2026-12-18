@@ -56,10 +56,10 @@ export default async function BotPage() {
 
   // Превью строим на реальном курьере: первый должник или любой клиент с договором.
   const sample = debts[0]
-    ? { bike: debts[0].bikeCode, amount: debts[0].sum, days: debts[0].hasUndatedOpeningDebt ? undefined : debts[0].days }
+    ? { bike: debts[0].bikeCode, amount: debts[0].sum, balance: debts[0].balance, days: debts[0].hasUndatedOpeningDebt ? undefined : debts[0].days }
     : await db.contract
         .findFirst({ where: { status: "ACTIVE" }, include: { client: true, bike: true } })
-        .then((c) => ({ bike: c?.bike.code ?? "VB-031", amount: c?.price ?? 4000, days: undefined }));
+        .then((c) => ({ bike: c?.bike.code ?? "VB-031", amount: c?.price ?? 4000, days: undefined, balance: undefined }));
   const d0 = startOfDay(now);
   const due = addDays(d0, 1);
 
@@ -127,7 +127,7 @@ export default async function BotPage() {
                   <>
                     <span className="date" style={{ marginTop: 6 }}>{fmtDayMonthLong(addDays(d0, 2))}</span>
                     <div className="bubble">
-                      <Rich html={overdueText({ bike: sample.bike, debt: sample.amount, days: sample.days })} />
+                      <Rich html={overdueText({ bike: sample.bike, debt: sample.amount, days: sample.days, balance: sample.balance })} />
                       <time>{settings.sendHour}:00</time>
                     </div>
                   </>

@@ -2,7 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { db } from "@/lib/db";
-import { chargeState, overdueDays } from "@/lib/billing";
+import { overdueDays } from "@/lib/billing";
+import { balanceOf, isDebt } from "@/lib/balance";
 import { agoText, dayDiff, daysText, fmtDayMonth, fmtTime, startOfDay } from "@/lib/dates";
 import { rub } from "@/lib/money";
 import { distanceKm, project, projectPct, WAREHOUSE } from "@/lib/geo";
@@ -33,9 +34,10 @@ export default async function BikePage({ params }: Params) {
   if (!bike) notFound();
 
   const contract = bike.contracts[0];
-  const overdue = contract?.charges.filter((c) => chargeState(c, now) === "overdue") ?? [];
-  const debt = overdue.reduce((s, c) => s + c.amount - c.paid, 0);
-  const next = contract?.charges.find((c) => chargeState(c, now) !== "overdue");
+  const overdue = contract?.charges.filter((c) => isDebt(c, now)) ?? [];
+  const balance = balanceOf(overdue);
+  const debt = balance.total;
+  const next = contract?.charges.find((c) => c.kind === "RENT" && !isDebt(c, now));
 
   const chip =
     debt > 0
@@ -54,7 +56,8 @@ export default async function BikePage({ params }: Params) {
           {contract.rentalImport ? `Бумажный · ${rentalNumber(contract)}` : `${rentalNumber(contract)} от ${fmtDayMonth(contract.startAt)}`}
         </Link> },
         debt > 0
-          ? { label: "Просрочка", value: overdue[0].kind === "OPENING_BALANCE" && !contract.rentalImport?.openingDueAt
+          ? balance.penalties === debt ? { label: "Штрафы к оплате", value: rub(balance.penalties) }
+          : { label: "Просрочка", value: overdue[0].kind === "OPENING_BALANCE" && !contract.rentalImport?.openingDueAt
             ? "Перенесённый долг" : daysText(overdueDays(overdue[0].dueAt, now)) }
           : { label: "Следующая оплата", value: next ? `${fmtDayMonth(next.dueAt)} · ${rub(next.amount - next.paid)}`
             : contract.rentalImport && contract.rentalImport.nextChargeAt > now

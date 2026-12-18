@@ -6,6 +6,7 @@ import { WAREHOUSE } from "./geo";
 import { periodWords } from "./billing-words";
 import { sqliteWrite as billingTransaction } from "./sqlite-write";
 import { nextContractNumber } from "./contract-sequence";
+import { balanceOf, debtWhere, outstanding, type Balance } from "./balance";
 
 type Tx = Prisma.TransactionClient;
 
@@ -319,6 +320,7 @@ export async function recordPayment(chargeId: number, amount: number, method: st
       include: { contract: { select: { bikeId: true } } },
     });
     if (!charge) throw new DomainError("Начисление не найдено");
+    if (charge.kind === "PENALTY" && !outstanding(charge)) throw new DomainError("По этому штрафу нет остатка к оплате");
     const open = await tx.charge.findMany({
       where: { contractId: charge.contractId, paidAt: null },
       orderBy: [{ dueAt: "asc" }, { id: "asc" }],
@@ -327,7 +329,7 @@ export async function recordPayment(chargeId: number, amount: number, method: st
     const queue = [open.find((c) => c.id === chargeId), ...open.filter((c) => c.id !== chargeId)].filter(
       (c): c is NonNullable<typeof c> => !!c && c.paid < c.amount,
     );
-    const totalOpen = queue.reduce((s, c) => s + c.amount - c.paid, 0);
+    const totalOpen = balanceOf(queue).total;
     if (totalOpen === 0) throw new DomainError("Это начисление уже оплачено");
     if (amount > totalOpen) throw new DomainError(`Сумма больше, чем начислено к оплате по договору (${rub(totalOpen)})`);
 
@@ -390,7 +392,7 @@ export async function returnBike(bikeId: number, now = new Date(), actor?: { id:
       data: { status: "STOCK", lat: WAREHOUSE.lat, lng: WAREHOUSE.lng, gpsUpdatedAt: now },
     });
     const debt = await tx.charge.findMany({ where: { contractId: contract.id, paidAt: null } });
-    const sum = debt.reduce((s, c) => s + c.amount - c.paid, 0);
+    const sum = balanceOf(debt).total;
     await tx.contract.update({ where: { id: contract.id }, data: {
       status: "CLOSED", closedAt: now, closureAudit: {
         actorId: actor?.id ?? null, actorName: actor?.name ?? null, openBalance: sum,
@@ -414,9 +416,9 @@ export async function returnBike(bikeId: number, now = new Date(), actor?: { id:
 /** Открытые (неоплаченные) начисления с наступившим сроком — для экранов долгов. */
 export async function openDueCharges(now = new Date()) {
   return db.charge.findMany({
-    where: { paidAt: null, dueAt: { lte: startOfDay(now) } },
+    where: { paidAt: null, ...debtWhere(now) },
     include: { contract: { include: { client: true, bike: true, tariff: true, rentalImport: { select: { openingDueAt: true } } } } },
-    orderBy: { dueAt: "asc" },
+    orderBy: [{ dueAt: "asc" }, { id: "asc" }],
   });
 }
 
@@ -426,6 +428,7 @@ export type DebtRow = {
   clientName: string;
   bikeCode: string;
   sum: number;
+  balance: Balance;
   days: number;
   oldestDue: Date;
   oldestChargeId: number;
@@ -436,29 +439,28 @@ export type DebtRow = {
 /** Должники: по одному ряду на договор, сумма всех просроченных начислений. */
 export async function debtors(now = new Date()): Promise<DebtRow[]> {
   const charges = await openDueCharges(now);
-  const byContract = new Map<number, DebtRow>();
+  const grouped = new Map<number, typeof charges>();
   for (const c of charges) {
-    if (chargeState(c, now) !== "overdue") continue;
-    const row = byContract.get(c.contractId);
-    const left = c.amount - c.paid;
-    const hasUndatedOpeningDebt = c.kind === "OPENING_BALANCE" && !c.contract.rentalImport?.openingDueAt;
-    if (row) {
-      row.sum += left;
-      row.hasUndatedOpeningDebt ||= hasUndatedOpeningDebt;
-      continue;
-    }
-    byContract.set(c.contractId, {
+    if (!outstanding(c)) continue;
+    const group = grouped.get(c.contractId) ?? [];
+    group.push(c);
+    grouped.set(c.contractId, group);
+  }
+  return [...grouped.values()].map((group) => {
+    const c = group[0];
+    const balance = balanceOf(group);
+    return {
       contractId: c.contractId,
       clientId: c.contract.clientId,
       clientName: c.contract.client.fullName,
       bikeCode: c.contract.bike.code,
-      sum: left,
+      sum: balance.total,
+      balance,
       days: overdueDays(c.dueAt, now),
       oldestDue: c.dueAt,
       oldestChargeId: c.id,
       linked: !!c.contract.client.telegramVerifiedAt && !c.contract.client.telegramBlockedAt,
-      hasUndatedOpeningDebt,
-    });
-  }
-  return [...byContract.values()].sort((a, b) => b.days - a.days || b.sum - a.sum);
+      hasUndatedOpeningDebt: group.some((charge) => charge.kind === "OPENING_BALANCE" && !c.contract.rentalImport?.openingDueAt),
+    };
+  }).sort((a, b) => b.days - a.days || b.sum - a.sum);
 }

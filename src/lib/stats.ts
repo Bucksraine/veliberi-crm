@@ -1,7 +1,8 @@
 import "server-only";
 import { db } from "./db";
 import { addDays, startOfDay } from "./dates";
-import { chargeState, debtors } from "./billing";
+import { debtors } from "./billing";
+import { balanceOf, debtWhere, isDebt } from "./balance";
 
 async function rentedAt(t: Date) {
   return db.contract.count({
@@ -13,17 +14,23 @@ async function rentedAt(t: Date) {
 async function debtorsAt(t: Date) {
   const charges = await db.charge.findMany({
     where: {
-      dueAt: { lt: startOfDay(t) },
       AND: [
+        debtWhere(t),
         { OR: [{ paidAt: null }, { paidAt: { gt: t } }] },
-        { OR: [{ kind: "RENT" }, { kind: "OPENING_BALANCE", createdAt: { lte: t } }] },
+        { OR: [{ kind: "RENT" }, { kind: { in: ["OPENING_BALANCE", "PENALTY"] }, createdAt: { lte: t } }] },
       ],
     },
-    select: { amount: true, contract: { select: { clientId: true } }, payments: { where: { paidAt: { lte: t } }, select: { amount: true } } },
+    select: { amount: true, contract: { select: { clientId: true } },
+      payments: { where: { paidAt: { lte: t } }, select: { amount: true } },
+      penalty: { select: { originalAmount: true, corrections: {
+        where: { createdAt: { lte: t } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 1, select: { after: true },
+      } } },
+    },
   });
   const clients = new Set<number>();
   for (const c of charges) {
-    if (c.payments.reduce((s, p) => s + p.amount, 0) < c.amount) clients.add(c.contract.clientId);
+    const amount = c.penalty?.corrections[0]?.after ?? c.penalty?.originalAmount ?? c.amount;
+    if (c.payments.reduce((s, p) => s + p.amount, 0) < amount) clients.add(c.contract.clientId);
   }
   return clients.size;
 }
@@ -81,14 +88,9 @@ export async function paymentsOverview(now = new Date()) {
   const today = startOfDay(now);
   const dow = (new Date(today.getTime() + 3 * 3600_000).getUTCDay() + 6) % 7; // пн = 0
   const weekEnd = addDays(today, 7 - dow);
-  const open = await db.charge.findMany({ where: { paidAt: null, dueAt: { lt: weekEnd } }, select: { amount: true, paid: true, dueAt: true } });
-  let expected = 0;
-  let overdue = 0;
-  for (const c of open) {
-    const left = c.amount - c.paid;
-    expected += left;
-    if (chargeState(c, now) === "overdue") overdue += left;
-  }
+  const open = await db.charge.findMany({ where: { paidAt: null, dueAt: { lt: weekEnd } }, select: { amount: true, paid: true, dueAt: true, kind: true } });
+  const expected = balanceOf(open).total;
+  const overdue = balanceOf(open.filter((c) => isDebt(c, now))).total;
   return { bars, total, delta: pctChange(total, prev), expected, overdue, overdueShare: expected ? Math.round((overdue / expected) * 100) : 0 };
 }
 
@@ -100,11 +102,16 @@ export async function botStats(now = new Date()) {
     db.client.count({ where: { contracts: { some: { status: "ACTIVE" } }, telegramVerifiedAt: { not: null }, telegramBlockedAt: null } }),
     // Начисления со сроком за 30 дней, по которым бот писал: доля закрытых.
     db.charge.findMany({
-      where: { dueAt: { gte: addDays(now, -30), lte: startOfDay(now) }, botMessages: { some: { status: "SENT", deliveredAt: { not: null } } } },
-      select: { paidAt: true, botMessages: { where: { status: "SENT", deliveredAt: { not: null } }, orderBy: { deliveredAt: "asc" }, take: 1, select: { deliveredAt: true } } },
+      where: { dueAt: { gte: addDays(now, -30), lte: now }, amount: { gt: 0 },
+        botMessages: { some: { status: "SENT", deliveredAt: { not: null } } } },
+      select: {
+        paidAt: true,
+        payments: { orderBy: { paidAt: "desc" }, take: 1, select: { paidAt: true } },
+        botMessages: { where: { status: "SENT", deliveredAt: { not: null } }, orderBy: { deliveredAt: "asc" }, take: 1, select: { deliveredAt: true } },
+      },
     }),
   ]);
   const paidShare = reminded.length ? Math.round((reminded.filter((c) =>
-    c.paidAt && c.botMessages[0]?.deliveredAt && c.paidAt >= c.botMessages[0].deliveredAt).length / reminded.length) * 100) : 0;
+    c.paidAt && c.payments[0] && c.botMessages[0]?.deliveredAt && c.payments[0].paidAt >= c.botMessages[0].deliveredAt).length / reminded.length) * 100) : 0;
   return { reminders, paidShare, linkedClients, activeClients };
 }

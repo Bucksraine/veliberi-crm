@@ -1,5 +1,6 @@
 import "dotenv/config";
 import { ensureCharges } from "../src/lib/billing";
+import { runDelayedReturnPenalties } from "../src/lib/penalties";
 import { runReminders } from "../src/lib/bot/reminders";
 import { createBot } from "../src/lib/bot/handlers";
 import { BOT_USERNAME, telegramPolicy } from "../src/lib/bot/config";
@@ -43,6 +44,8 @@ async function main() {
     every("billing", 10 * 60_000, async () => {
       const n = await ensureCharges();
       if (n) log(`[billing] создано начислений: ${n}`);
+      const penalties = await runDelayedReturnPenalties();
+      if (penalties) log(`[billing] создано штрафов: ${penalties}`);
     }),
   ];
   if (isDemo()) {

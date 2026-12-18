@@ -56,7 +56,7 @@ export function createBot(token: string, policy: ActiveTelegramPolicy, options?:
     if (!payment.chargeId) return ctx.reply("Оплата уже учтена в CRM.");
     const link = await getApprovedSbpLink();
     const buttons = paymentButtons(payment.chargeId, selector.kind, link);
-    return ctx.reply(payText(payment.amount, payment.bike, link), {
+    return ctx.reply(payText(payment.amount, payment.bike, link, payment.balance), {
       parse_mode: "HTML", reply_markup: link ? buttons : { inline_keyboard: [[buttons.inline_keyboard[0][1]]] },
     });
   });

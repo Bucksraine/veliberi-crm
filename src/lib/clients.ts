@@ -1,19 +1,20 @@
 import "server-only";
 import { db } from "./db";
-import { chargeState, overdueDays } from "./billing";
+import { overdueDays } from "./billing";
+import { balanceOf, isDebt } from "./balance";
 import { dayDiff, fmtDayMonth } from "./dates";
 import { rub } from "./money";
 import { rentalNumber } from "./rental-label";
 
 export type PayStatus = { text: string; tone: "ok" | "debt" | "soon" | "grey"; debt: number; days: number };
 
-type OpenCharge = { amount: number; paid: number; dueAt: Date };
+type OpenCharge = { amount: number; paid: number; dueAt: Date; kind: string };
 
 /** Статус оплаты клиента по всем его открытым начислениям — единый для таблиц и карточек. */
 export function payStatus(open: OpenCharge[], hasActive: boolean, now = new Date()): PayStatus {
-  const overdue = open.filter((c) => chargeState(c, now) === "overdue");
+  const overdue = open.filter((c) => isDebt(c, now));
   if (overdue.length) {
-    const debt = overdue.reduce((s, c) => s + c.amount - c.paid, 0);
+    const debt = balanceOf(overdue).total;
     const oldest = overdue.reduce((a, c) => (c.dueAt < a ? c.dueAt : a), overdue[0].dueAt);
     return { text: `Долг ${rub(debt)}`, tone: "debt", debt, days: overdueDays(oldest, now) };
   }

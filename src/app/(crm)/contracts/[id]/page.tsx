@@ -11,6 +11,7 @@ import { contractDocumentData, documentStatus } from "@/lib/contract-documents";
 import { readPositiveId } from "@/lib/contract-http";
 import { CONTRACT_TITLE, contractTemplate, renderContractTemplate } from "@/lib/contract-template";
 import { DocumentActions } from "./DocumentActions";
+import { ContractPenalties } from "./ContractPenalties";
 
 export const metadata: Metadata = { title: CONTRACT_TITLE };
 
@@ -80,6 +81,7 @@ export default async function ContractPage({ params, searchParams }: {
       </>}
 
       <DocumentActions contractId={id} versions={versions.filter((v) => v.kind === "GENERATED").length} canGenerate={!isPaper && !blocked} />
+      <ContractPenalties id={id} active={contract.status === "ACTIVE"} client={fields.fullName} />
 
       {versions.length > 0 && <section className="card pad-lg" aria-label="История документов">
         <h2 className="h2">История документов</h2>

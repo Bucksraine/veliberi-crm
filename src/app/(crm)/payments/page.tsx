@@ -29,7 +29,7 @@ export default async function PaymentsPage() {
       orderBy: { dueAt: "asc" },
     }),
     db.charge.findMany({
-      where: { paidAt: { gte: addDays(today, -7) } },
+      where: { paidAt: { gte: addDays(today, -7) }, amount: { gt: 0 } },
       include: { contract: { include: { client: true, bike: true } } },
       orderBy: { paidAt: "desc" },
       take: 15,
@@ -73,7 +73,7 @@ export default async function PaymentsPage() {
             <span style={{ fontSize: 28, fontWeight: 800, letterSpacing: -0.5 }}>{rub(ov.expected)}</span>
           </div>
           <div className="card pad" style={{ display: "flex", flexDirection: "column", gap: 8, boxShadow: "none" }}>
-            <span style={{ fontSize: 13, color: "var(--text-2)", fontWeight: 500 }}>Просрочено сейчас</span>
+            <span style={{ fontSize: 13, color: "var(--text-2)", fontWeight: 500 }}>Задолженность сейчас</span>
             <span style={{ fontSize: 28, fontWeight: 800, letterSpacing: -0.5, color: "var(--red)" }}>{rub(ov.overdue)}</span>
             <div className="progress"><div style={{ width: `${ov.overdueShare}%` }} /></div>
             <span className="small muted">{ov.overdueShare}% от ожидаемых оплат</span>
@@ -96,7 +96,7 @@ export default async function PaymentsPage() {
                     <Link href={`/clients/${c.contract.clientId}`} style={{ color: "inherit" }}>{c.contract.client.fullName}</Link>
                   </td>
                   <td><Link href={`/bikes/${c.contract.bike.code}`} className="bike-tag">{c.contract.bike.code}</Link></td>
-                  <td className="soft">{c.kind === "OPENING_BALANCE" ? "Начальный долг" : fmtDayMonth(c.dueAt)}</td>
+                  <td className="soft">{c.kind === "OPENING_BALANCE" ? "Начальный долг" : c.kind === "PENALTY" ? `Штраф · ${fmtDayMonth(c.dueAt)}` : fmtDayMonth(c.dueAt)}</td>
                   <td className="num">{rub(left > 0 ? left : c.amount)}</td>
                   <td>
                     <span className={`status ${st.tone}`}>{st.text}</span>
