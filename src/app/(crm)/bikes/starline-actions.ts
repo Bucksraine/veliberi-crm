@@ -32,7 +32,7 @@ export async function starlinePreviewAction(refresh = false) {
       db.bike.findMany({ where: { starlineDevice: null }, orderBy: { code: "asc" }, select: { id: true, code: true } }),
       starlineHealth(),
     ]);
-    if (update === "ok") revalidatePath("/bikes");
+    if (update === "ok" || update === "error") revalidatePath("/", "layout");
     const preview = devices.map(({ externalId, ...row }) => ({ ...row, identifierEnd: externalId.slice(-6) }));
     return { ok: true as const, data: { devices: preview, bikes, sync, enabled: !!source, update } };
   } catch {

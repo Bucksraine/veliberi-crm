@@ -18,18 +18,20 @@ const STATE_UI = {
   paid: { text: "Оплачено", tone: "ok" },
 } as const;
 
-export default async function PaymentsPage() {
+export default async function PaymentsPage({ searchParams }: { searchParams: Promise<{ contract?: string }> }) {
+  const filter = (await searchParams).contract;
+  const contractId = typeof filter === "string" && /^\d{1,9}$/.test(filter) ? Number(filter) : undefined;
   const now = new Date();
   const today = startOfDay(now);
   const [ov, open, paid] = await Promise.all([
     paymentsOverview(now),
     db.charge.findMany({
-      where: { paidAt: null, dueAt: { lte: addDays(today, 7) } },
+      where: { contractId, paidAt: null, ...(contractId ? {} : { dueAt: { lte: addDays(today, 7) } }) },
       include: { contract: { include: { client: true, bike: true } } },
       orderBy: { dueAt: "asc" },
     }),
     db.charge.findMany({
-      where: { paidAt: { gte: addDays(today, -7) }, amount: { gt: 0 } },
+      where: { contractId, paidAt: contractId ? { not: null } : { gte: addDays(today, -7) }, amount: { gt: 0 } },
       include: { contract: { include: { client: true, bike: true } } },
       orderBy: { paidAt: "desc" },
       take: 15,
@@ -42,6 +44,7 @@ export default async function PaymentsPage() {
     <main className="main">
       <div className="titles" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
         <h1 className="h1">Оплаты</h1>
+        {contractId !== undefined && <Link className="link" href="/payments">Начисления выбранного договора · Все оплаты →</Link>}
         <span className="sub">Отметили оплату — долг пропадает во всей системе{GPS_PROVIDER.demo ? " · демо-данные" : ""}</span>
       </div>
 

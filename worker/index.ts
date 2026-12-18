@@ -11,7 +11,7 @@ import { runAutopay, syncAllLocks } from "../src/lib/payments";
 import { checkGuards } from "../src/lib/rider";
 import { db } from "../src/lib/db";
 import { isDemo } from "../src/lib/demo";
-import { configuredStarline, syncStarline } from "../src/lib/starline-sync";
+import { configuredStarline, publishStarlineWorker, syncStarline } from "../src/lib/starline-sync";
 import { assertCrmDatabase, assertDemoDatabase, assertRuntimeConfiguration, databaseFile } from "../prisma/operations";
 
 // Фоновые задачи CRM: начисления, напоминания, GPS и Telegram-бот (long polling).
@@ -49,7 +49,8 @@ async function main() {
       if (penalties) log(`[billing] создано штрафов: ${penalties}`);
     }),
   ];
-  const starline = configuredStarline();
+  const starline = process.env.STARLINE_POLL_APPROVED === "1" ? configuredStarline() : null;
+  if (!isDemo()) timers.push(every("starline-health", 30_000, () => publishStarlineWorker(!!starline)));
   if (starline) timers.push(every("starline", 60_000, async () => {
     try { await syncStarline(starline); }
     catch { console.error("[starline] Не удалось сохранить статус синхронизации"); }

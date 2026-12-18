@@ -2,7 +2,7 @@ import type { StarlineDevice } from "@prisma/client";
 import { db } from "@/lib/db";
 import { fmtDate, fmtTime } from "@/lib/dates";
 import { starlineHealth } from "@/lib/starline-sync";
-import { gpsLabel, staleFix } from "@/lib/starline-view";
+import { gpsLabel, hasBikeFix, staleFix } from "@/lib/starline-view";
 import { StarlineManager } from "../StarlineManager";
 
 const stamp = (date: Date) => fmtDate(date) + " · " + fmtTime(date) + " МСК";
@@ -15,6 +15,7 @@ export async function StarlineBikeFacts({ bike, now }: {
   now: Date;
 }) {
   const device = bike.starlineDevice;
+  const fix = device && hasBikeFix(device, now) ? device : null;
   const [sync, events] = await Promise.all([
     starlineHealth(),
     db.starlineBindingEvent.findMany({
@@ -35,13 +36,13 @@ export async function StarlineBikeFacts({ bike, now }: {
         <div className="f"><span>Последняя активность</span><b>{device.activityAt ? stamp(device.activityAt) : "—"}</b></div>
         <div className="f"><span>Успешная синхронизация</span><b>{sync.lastSuccess ? stamp(new Date(sync.lastSuccess)) : "—"}</b></div>
         <div className="f"><span>Последняя позиция</span><b>
-          {device.lat === null || device.lng === null ? "Координат пока нет" : device.lat.toFixed(5) + ", " + device.lng.toFixed(5)}
+          {fix ? fix.lat.toFixed(5) + ", " + fix.lng.toFixed(5) : "Координат пока нет"}
         </b></div>
         <div className="f"><span>Время фиксации</span><b>
-          {device.fixAt ? stamp(device.fixAt) + (staleFix(device.fixAt, now) ? " · устарела" : "") : "—"}
+          {fix ? stamp(fix.fixAt) + (staleFix(fix.fixAt, now) ? " · устарела" : "") : "—"}
         </b></div>
-        {device.speedKmh !== null && <div className="f"><span>Скорость в последней точке</span><b>{device.speedKmh} км/ч</b></div>}
-        {device.accuracyM !== null && <div className="f"><span>Радиус точности</span><b>{device.accuracyM} м</b></div>}
+        {fix && device.speedKmh !== null && <div className="f"><span>Скорость в последней точке</span><b>{device.speedKmh} км/ч</b></div>}
+        {fix && device.accuracyM !== null && <div className="f"><span>Радиус точности</span><b>{device.accuracyM} м</b></div>}
         {device.voltageV !== null && <div className="f"><span>Напряжение по данным трекера</span><b>{device.voltageV} В</b></div>}
         {device.trackerPercent !== null && <div className="f"><span>Заряд трекера</span><b>{device.trackerPercent}%</b></div>}
         {device.telemetryAt && <div className="f"><span>Время замера питания</span><b>{stamp(device.telemetryAt)}</b></div>}

@@ -7,7 +7,7 @@ import { StarlineAdapter, StarlineError, starlineCredentials, type StarlineFailu
 const STATE_KEY = "starline.sync";
 const BUDGET_KEY = "starline.budget";
 const POLL = 5 * 60_000;
-const LEASE = 2 * 60_000;
+const LEASE = POLL;
 const DAY_BUDGET = 750;
 
 type Store = Pick<Prisma.TransactionClient, "setting">;
@@ -34,12 +34,37 @@ const set = (store: Store, key: string, data: object) => {
 };
 
 export async function starlineHealth() {
-  const { status, lastSuccess, lastAttempt, error, count } = await health(db);
-  return { status, lastSuccess, lastAttempt, error, count };
+  const [sync, worker] = await Promise.all([health(db), setting(db, "starline.worker", { at: 0, enabled: false })]);
+  const { status, lastSuccess, lastAttempt, error, count, nextAt } = sync;
+  const workerState = !worker.at ? "NOT_SEEN" : Date.now() - worker.at > 90_000 ? "STALE" : worker.enabled ? "POLLING" : "PAUSED";
+  return { status, lastSuccess, lastAttempt, error, count, nextAt, workerState };
+}
+
+export async function publishStarlineWorker(enabled: boolean) {
+  await set(db, "starline.worker", { at: Date.now(), enabled });
+}
+
+export async function starlineAccountId() {
+  return (await health(db)).accountId;
+}
+
+async function pauseStarline(retryAt?: Date) {
+  await sqliteWrite(async (tx) => {
+    const pause = await setting(tx, "starline.pause", { until: 0 });
+    await set(tx, "starline.pause", { until: Math.max(pause.until, Date.now() + 15 * 60_000, +(retryAt ?? 0)) });
+  });
+}
+
+async function pauseStarlineAuth() {
+  await sqliteWrite((tx) => set(tx, "starline.auth-pause", { until: Date.now() + 10 * 60_000 }));
 }
 
 async function spendStarlineRequest(now = new Date()) {
   await sqliteWrite(async (tx) => {
+    const pause = await setting(tx, "starline.pause", { until: 0 });
+    if (pause.until > +now) throw new StarlineError("LIMIT", new Date(pause.until));
+    const authPause = await setting(tx, "starline.auth-pause", { until: 0 });
+    if (authPause.until > +now) throw new StarlineError("INTERACTION", new Date(authPause.until));
     const day = now.toISOString().slice(0, 10);
     const prior = await setting(tx, BUDGET_KEY, { day, count: 0 });
     const count = prior.day === day ? prior.count : 0;
@@ -56,7 +81,9 @@ let adapter: StarlineAdapter | undefined;
 export function configuredStarline() {
   const credentials = starlineCredentials();
   if (!credentials) return null;
-  adapter ??= new StarlineAdapter(credentials, { beforeRequest: () => spendStarlineRequest() });
+  adapter ??= new StarlineAdapter(credentials, {
+    beforeRequest: () => spendStarlineRequest(), onLimit: pauseStarline, onInteraction: pauseStarlineAuth,
+  });
   return adapter;
 }
 
@@ -100,7 +127,7 @@ export async function syncStarline(source: ReadAdapter | null = configuredStarli
   const prior = await sqliteWrite(async (tx) => {
     const state = await health(tx);
     if ((state.leaseUntil && +new Date(state.leaseUntil) > +now) || (state.nextAt && +new Date(state.nextAt) > +now)) return null;
-    await set(tx, STATE_KEY, { ...state, lease, leaseUntil: new Date(+now + LEASE), lastAttempt: now });
+    await set(tx, STATE_KEY, { ...state, lease, leaseUntil: new Date(+now + LEASE), lastAttempt: now, nextAt: new Date(+now + POLL) });
     return state;
   });
   if (!prior) return "waiting";

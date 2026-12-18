@@ -105,7 +105,35 @@ function listRows(data: RecordValue) {
 }
 
 type AuthSession = { cookie: string; accountId: string; until: number };
-type Options = { transport?: typeof fetch; beforeRequest?: () => Promise<void>; now?: () => number };
+type Options = { transport?: typeof fetch; beforeRequest?: () => Promise<void>; onLimit?: (retryAt?: Date) => Promise<void>; onInteraction?: () => Promise<void>; now?: () => number };
+export type RoutePoint = { lat: number; lng: number; at: number; speed: number | null };
+export type StarlineTracks = RoutePoint[][];
+
+export function normalizeStarlineTracks(way: unknown, begin: number, end: number): StarlineTracks {
+  if (!Array.isArray(way)) throw new StarlineError("FORMAT");
+  const tracks: StarlineTracks = [];
+  for (const raw of way) {
+    const entry = record(raw);
+    if (entry?.type !== "TRACK") continue;
+    if (!Array.isArray(entry.nodes)) throw new StarlineError("FORMAT");
+    let track: RoutePoint[] = [];
+    for (const node of entry.nodes) {
+      const row = record(node);
+      const lat = bounded(row?.x, -90, 90);
+      const lng = bounded(row?.y, -180, 180);
+      const time = bounded(row?.t, begin, end);
+      if (lat === null || lng === null || (lat === 0 && lng === 0) || time === null
+        || (track.length && time < track[track.length - 1].at)) {
+        if (track.length) tracks.push(track);
+        track = [];
+        continue;
+      }
+      track.push({ lat, lng, at: time, speed: bounded(row?.s, 0, 1000) });
+    }
+    if (track.length) tracks.push(track);
+  }
+  return tracks;
+}
 
 export class StarlineAdapter {
   private session?: AuthSession;
@@ -135,7 +163,10 @@ export class StarlineAdapter {
       response = await this.transport(url, { ...init, redirect: "error", cache: "no-store", signal: AbortSignal.timeout(10_000) });
     } catch { throw new StarlineError("NETWORK"); }
     const failHttp = this.failure(response.status, this.retryTime(response.headers.get("retry-after")));
-    if (failHttp) throw failHttp;
+    if (failHttp) {
+      if (failHttp.code === "LIMIT") await this.options.onLimit?.(failHttp.retryAt);
+      throw failHttp;
+    }
     let data: RecordValue | null;
     try {
       const body = await response.arrayBuffer();
@@ -145,7 +176,10 @@ export class StarlineAdapter {
     } catch { throw new StarlineError("FORMAT"); }
     if (!data) throw new StarlineError("FORMAT");
     const failBody = this.failure(numeric(data.code), this.retryTime(response.headers.get("retry-after")));
-    if (failBody) throw failBody;
+    if (failBody) {
+      if (failBody.code === "LIMIT") await this.options.onLimit?.(failBody.retryAt);
+      throw failBody;
+    }
     return { data, response };
   }
 
@@ -212,13 +246,18 @@ export class StarlineAdapter {
   private async getSession() {
     if (this.session && this.session.until > this.now()) return this.session;
     if (!this.authorizing) this.authorizing = this.authenticate().then((session) => this.session = session)
-      .finally(() => { this.authorizing = undefined; });
+      .catch(async (error: unknown) => {
+        if (error instanceof StarlineError && error.code === "INTERACTION" && !error.retryAt) await this.options.onInteraction?.();
+        throw error;
+      }).finally(() => { this.authorizing = undefined; });
     return this.authorizing;
   }
 
-  private async read(path: (session: AuthSession) => string) {
+  private async read(path: (session: AuthSession) => string, body?: object) {
     const run = async (session: AuthSession) => {
-      const { data } = await this.request(new URL(path(session), STARLINE_API), { headers: { cookie: "slnet=" + session.cookie } });
+      const headers = { cookie: "slnet=" + session.cookie, ...(body ? { "content-type": "application/json" } : {}) };
+      const { data } = await this.request(new URL(path(session), STARLINE_API),
+        body ? { method: "POST", headers, body: JSON.stringify(body) } : { headers });
       if (numeric(data.code) !== 200) throw new StarlineError("FORMAT");
       return { data, accountId: session.accountId };
     };
@@ -234,6 +273,17 @@ export class StarlineAdapter {
   async list() {
     const { data, accountId } = await this.read((session) => "/json/v2/user/" + session.accountId + "/user_info");
     return { accountId, devices: listRows(data) };
+  }
+
+  async ways(externalId: string, expectedAccountId: string, begin: number, end: number) {
+    if (!id(externalId) || !Number.isInteger(begin) || !Number.isInteger(end) || begin < 1 || end <= begin || end - begin > 86_400) {
+      throw new StarlineError("FORMAT");
+    }
+    const { data } = await this.read((session) => {
+      if (session.accountId !== expectedAccountId) throw new StarlineError("ACCOUNT");
+      return "/json/v1/device/" + externalId + "/ways";
+    }, { begin, end, split_way: false, dt_max: 2 });
+    return normalizeStarlineTracks(data.way, begin, end);
   }
 
   async detail(externalId: string, expectedAccountId: string) {

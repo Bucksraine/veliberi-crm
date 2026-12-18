@@ -139,13 +139,13 @@ export function newLinkCode(): string {
   return Array.from(bytes, (b) => (b % 36).toString(36)).join("") + Date.now().toString(36).slice(-2);
 }
 
-async function rentalBikeAndTariff(input: RentalInput, tx: Tx) {
+async function rentalBikeAndTariff(input: RentalInput, tx: Tx, allowReview = false) {
   const bike = await tx.bike.findUnique({ where: { id: input.bikeId } });
   if (!bike) throw new DomainError("Велосипед не найден");
   if (await tx.contract.findFirst({ where: { bikeId: bike.id, status: "ACTIVE" }, select: { id: true } })) {
     throw new DomainError(`У ${bike.code} уже есть действующая аренда`);
   }
-  if (bike.status !== "STOCK") throw new DomainError(`${bike.code} сейчас не на складе`);
+  if (bike.status !== "STOCK" && !(allowReview && bike.status === "REVIEW")) throw new DomainError(`${bike.code} сейчас не на складе`);
   const tariff = await tx.tariff.findUnique({ where: { id: input.tariffId } });
   if (!tariff?.active || !validRubles(tariff.price) || !Number.isSafeInteger(tariff.periodDays) || tariff.periodDays < 1) {
     throw new DomainError("Тариф недоступен");
@@ -264,7 +264,7 @@ export async function importRental(input: RentalImportInput, now = new Date()) {
       select: { contractId: true },
     });
     if (duplicate) throw new DomainError("Эта аренда уже перенесена");
-    const { bike, tariff } = await rentalBikeAndTariff(input, tx);
+    const { bike, tariff } = await rentalBikeAndTariff(input, tx, true);
     const client = await saveRentalClient(input, tx);
     const last = await tx.contract.findFirst({ where: { number: { lt: 0 } }, orderBy: { number: "asc" }, select: { number: true } });
     // Внутренний номер переноса не расходует нумерацию новых выдач.

@@ -59,6 +59,12 @@ export function BikeActions({ bikeId, code, status, contractId, canRemind, debtT
             <Link href={`/contracts/new?bike=${code}`} className="btn btn-dark">Выдать</Link>
           </>
         )}
+        {status === "REVIEW" && <>
+          <button type="button" className="btn btn-dark" disabled={pending}
+            onClick={() => { if (confirm("Подтвердить, что " + code + " на складе?")) service(false); }}>Подтвердить склад</button>
+          <button type="button" className="btn btn-light" disabled={pending} onClick={() => service(true)}>Подтвердить ремонт</button>
+          <Link href={"/contracts/import?bike=" + encodeURIComponent(code)} className="btn btn-light">Перенести аренду</Link>
+        </>}
         {status === "SERVICE" && (
           <button type="button" className="btn btn-dark" onClick={() => service(false)} disabled={pending}>Вернуть на склад</button>
         )}

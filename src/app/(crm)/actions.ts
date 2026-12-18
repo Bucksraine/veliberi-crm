@@ -363,7 +363,7 @@ export async function addBikeAction(input: z.input<typeof bikeSchema>): Promise<
 }
 
 export async function setBikeServiceAction(bikeId: number, service: boolean): Promise<ActionResult> {
-  await requireSession();
+  const actor = await requireSession();
   try {
     await billingTransaction(async (tx) => {
       const bike = await tx.bike.findUniqueOrThrow({ where: { id: bikeId } });
@@ -371,7 +371,8 @@ export async function setBikeServiceAction(bikeId: number, service: boolean): Pr
         throw new DomainError("Сначала примите велосипед на склад");
       }
       await tx.bike.update({ where: { id: bikeId }, data: { status: service ? "SERVICE" : "STOCK" } });
-      await tx.bikeEvent.create({ data: { bikeId, kind: "note", text: service ? "Отправлен в ремонт" : "Вернулся из ремонта на склад" } });
+      await tx.bikeEvent.create({ data: { bikeId, kind: "note", text: bike.status === "REVIEW" ? "Сверка: " + (service ? "в ремонте" : "на складе") + " · " + actor.name
+        : service ? "Отправлен в ремонт" : "Вернулся из ремонта на склад" } });
     });
     refreshAll();
     return { ok: true };

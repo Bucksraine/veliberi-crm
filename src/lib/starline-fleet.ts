@@ -39,8 +39,7 @@ async function applyChoice(tx: Prisma.TransactionClient, choice: StarlineChoice,
     if (await tx.bike.findUnique({ where: { code: choice.code }, select: { id: true } })) {
       throw new DomainError("Этот номер уже занят. Выберите существующий велосипед");
     }
-    // A confirmed operator selection creates an ordinary stock bicycle. GPS fields remain empty.
-    bike = await tx.bike.create({ data: { code: choice.code }, select: bikeSelect });
+    bike = await tx.bike.create({ data: { code: choice.code, status: "REVIEW" }, select: bikeSelect });
   } else if (choice.mode === "existing") {
     bike = await tx.bike.findUnique({ where: { id: choice.bikeId }, select: bikeSelect });
     if (!bike) throw new DomainError("Велосипед не найден");
@@ -49,9 +48,16 @@ async function applyChoice(tx: Prisma.TransactionClient, choice: StarlineChoice,
     }
   } else if (choice.mode === "detach") bike = null;
 
+  const bikeId = bike?.id ?? null;
+  const changedBike = device.bikeId !== bikeId;
+  const previouslyAssigned = changedBike && bikeId !== null && await tx.starlineBindingEvent.findFirst({
+    where: { deviceId: device.id, kind: { in: ["LINKED", "REASSIGNED", "CREATED_BIKE"] } },
+    select: { id: true },
+  });
   await tx.starlineDevice.update({ where: { id: device.id }, data: {
     importedAt: device.importedAt ?? now,
-    bikeId: bike?.id ?? null,
+    bikeId,
+    ...(changedBike ? { boundAt: bikeId ? now : null, positionFrom: previouslyAssigned || (bikeId && device.bikeId) ? now : null } : {}),
     version: { increment: 1 },
   } });
   await tx.starlineBindingEvent.create({ data: {

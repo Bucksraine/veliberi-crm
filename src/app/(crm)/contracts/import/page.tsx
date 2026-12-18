@@ -6,10 +6,11 @@ import { RentalImportForm } from "./RentalImportForm";
 
 export const metadata: Metadata = { title: "Перенос аренды" };
 
-export default async function ImportRentalPage() {
+export default async function ImportRentalPage({ searchParams }: { searchParams: Promise<{ bike?: string }> }) {
+  const { bike: code } = await searchParams;
   const [bikes, tariffs] = await Promise.all([
     db.bike.findMany({
-      where: { status: "STOCK", contracts: { none: { status: "ACTIVE" } } },
+      where: { status: { in: ["STOCK", "REVIEW"] }, contracts: { none: { status: "ACTIVE" } } },
       select: { id: true, code: true }, orderBy: { code: "asc" },
     }),
     db.tariff.findMany({
@@ -24,7 +25,7 @@ export default async function ImportRentalPage() {
         <h1 className="h1">Перенос аренды</h1>
         <span className="sub">Внесите данные действующей аренды по бумажному договору.</span>
       </div>
-      <RentalImportForm bikes={bikes} tariffs={tariffs} today={mskDateInput(new Date())} />
+      <RentalImportForm bikes={bikes} tariffs={tariffs} today={mskDateInput(new Date())} bikeId={bikes.find((bike) => bike.code === code)?.id} />
     </main>
   );
 }

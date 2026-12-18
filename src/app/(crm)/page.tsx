@@ -11,6 +11,9 @@ import { notices } from "@/lib/notices";
 import { GPS_PROVIDER } from "@/lib/gps";
 import { getBotSettings } from "@/lib/bot/reminders";
 import { ParkMap, type MapPin } from "@/components/ParkMap";
+import { LiveFleetMap } from "@/components/LiveFleetMap";
+import { requireSession } from "@/lib/auth";
+import { crmTilePath, fleetMapData } from "@/lib/fleet-map-data";
 import { GlobalSearch } from "@/components/GlobalSearch";
 import { Notifications } from "@/components/Notifications";
 
@@ -28,16 +31,19 @@ function Kpi({ label, value, delta, tone }: { label: string; value: string; delt
   );
 }
 
-export default async function OverviewPage() {
+export default async function OverviewPage({ searchParams }: { searchParams: Promise<{ bike?: string }> }) {
+  await requireSession();
+  const { bike: selectedBike } = await searchParams;
   const now = new Date();
-  const [k, bikes, settings] = await Promise.all([
+  const [k, bikes, settings, fleet] = await Promise.all([
     overviewKpis(now),
-    db.bike.findMany({
+    GPS_PROVIDER.demo ? db.bike.findMany({
       where: { status: "RENTED" },
       include: { contracts: { where: { status: "ACTIVE" }, include: { client: true } } },
       orderBy: { code: "asc" },
-    }),
+    }) : [],
     getBotSettings(),
+    GPS_PROVIDER.demo ? null : fleetMapData(now),
   ]);
   const notes = await notices(k.debts, now);
   const debtByBike = new Map(k.debts.map((d) => [d.bikeCode, d]));
@@ -91,7 +97,7 @@ export default async function OverviewPage() {
           <h1 className="h1">Парк сегодня</h1>
         </div>
         <span className="pill-live">
-          {GPS_PROVIDER.name}{GPS_PROVIDER.demo ? " подключён · демо-данные" : ""}
+          {fleet ? "GPS StarLine" : GPS_PROVIDER.name + " подключён · демо-данные"}
         </span>
       </div>
 
@@ -104,15 +110,16 @@ export default async function OverviewPage() {
 
       <div className="row-wrap">
         <section aria-label="Карта парка" className="card map-card" style={{ flex: "3 1 520px", minWidth: 0 }}>
-          <ParkMap
+          {fleet ? <LiveFleetMap bikes={fleet.bikes} initialSelected={typeof selectedBike === "string" ? selectedBike : undefined} tiles={crmTilePath()} sync={fleet.sync} now={+now} />
+            : <ParkMap
             pins={pins}
             warehouse={{ left: wh.left, top: wh.top, label: `Склад Велибери · ${k.stock.value}` }}
             initialSelected={k.debts[0]?.bikeCode}
             alt="Карта района Коньково с велосипедами парка"
-          />
+          />}
           <div className="legend">
             <span><i style={{ background: "#2FA24A" }} />В аренде</span>
-            <span><i style={{ background: "#6B746C" }} />На складе</span>
+            <span><i style={{ background: "#6B746C" }} />{fleet ? "Вне аренды" : "На складе"}</span>
             <span><i style={{ background: "#C4321F" }} />Долг по оплате</span>
           </div>
         </section>

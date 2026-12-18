@@ -158,7 +158,7 @@ model Tariff {
 model Bike {
   id           Int        @id @default(autoincrement())
   code         String     @unique // VB-031
-  status       String     @default("STOCK") // STOCK | RENTED | SERVICE
+  status       String     @default("STOCK") // STOCK | RENTED | SERVICE | REVIEW
   model        String     @default("Электровелосипед")
   lat          Float?
   lng          Float?
@@ -195,6 +195,8 @@ model StarlineDevice {
   bike          Bike?    @relation(fields: [bikeId], references: [id], onDelete: Restrict)
   version       Int      @default(0)
   importedAt    DateTime?
+  boundAt       DateTime?
+  positionFrom  DateTime?
   lastSeenAt    DateTime
   missingSince  DateTime?
   connection    String
@@ -209,6 +211,24 @@ model StarlineDevice {
   telemetryAt    DateTime?
   detailCheckedAt DateTime?
   events        StarlineBindingEvent[]
+}
+
+model StarlineRouteCache {
+  key       String   @id
+  tracks    String?
+  expiresAt DateTime
+  owner     String
+
+  @@index([expiresAt])
+}
+
+model StarlineRouteSpend {
+  id        Int      @id @default(autoincrement())
+  deviceId  Int
+  seconds   Int
+  createdAt DateTime
+
+  @@index([createdAt, deviceId])
 }
 
 model StarlineBindingEvent {

@@ -149,7 +149,7 @@ test("предпросмотр, повторный импорт, коллизи�
   assert.equal(created.lat, null);
   assert.equal(created.lng, null);
   assert.equal(created.gpsUpdatedAt, null);
-  assert.equal(created.status, "STOCK");
+  assert.equal(created.status, "REVIEW");
   const unassigned = await db.starlineDevice.findUniqueOrThrow({ where: { id: c.id } });
   assert.equal(unassigned.bikeId, null);
   assert.ok(unassigned.importedAt);

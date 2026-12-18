@@ -87,7 +87,13 @@ export function StarlineManager({ bike }: { bike?: { id: number; code: string } 
             <span className="small soft">{preview.sync.lastSuccess ? `Последнее чтение · ${syncTime(preview.sync.lastSuccess)} МСК` : "Снимка StarLine пока нет"}</span>
             <button type="button" className="btn btn-light" onClick={() => load(true)} disabled={pending || !preview.enabled}>Обновить список</button>
           </div>
-          {preview.sync.status === "ERROR" && <div className="note-box" role="status">StarLine недоступен. Показан сохранённый список.</div>}
+          <span className="small soft">Воркер: {preview.sync.workerState === "POLLING" ? "автоопрос включён"
+            : preview.sync.workerState === "PAUSED" ? "автоопрос выключен" : "нет свежего сигнала"}</span>
+          {preview.sync.status === "ERROR" && <div className="note-box" role="status">
+            {preview.sync.error === "LIMIT" ? "Запросы StarLine приостановлены по лимиту."
+              : preview.sync.error === "INTERACTION" || preview.sync.error === "UNAUTHORIZED" ? "Требуется вход в StarLine (SMS или CAPTCHA)."
+              : "StarLine недоступен."} Показан сохранённый список.
+          </div>}
           {preview.sync.status === "OK" && preview.sync.error === "LIMIT" && <div className="note-box" role="status">Детальный опрос отложен из-за лимита StarLine.</div>}
           {notice && <span className="small soft">{notice}</span>}
           {!bike && eligible.length > 0 && <label style={{ display: "flex", gap: 8, alignItems: "center" }}>

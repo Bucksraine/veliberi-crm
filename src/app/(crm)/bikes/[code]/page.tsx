@@ -8,6 +8,10 @@ import { agoText, dayDiff, daysText, fmtDayMonth, fmtTime, startOfDay } from "@/
 import { rub } from "@/lib/money";
 import { distanceKm, project, projectPct, WAREHOUSE } from "@/lib/geo";
 import { ParkMap } from "@/components/ParkMap";
+import { LiveFleetMap } from "@/components/LiveFleetMap";
+import { requireSession } from "@/lib/auth";
+import { crmTilePath, fleetMapBike, fleetSyncLabel } from "@/lib/fleet-map-data";
+import { starlineHealth } from "@/lib/starline-sync";
 import { GPS_PROVIDER } from "@/lib/gps";
 import { rentalNumber } from "@/lib/rental-label";
 import { BikeActions } from "./BikeActions";
@@ -22,6 +26,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 const DOT: Record<string, string> = { payment: "#2FA24A", reminder: "#2FA24A", overdue: "#C4321F" };
 
 export default async function BikePage({ params }: Params) {
+  await requireSession();
   const code = decodeURIComponent((await params).code).toUpperCase();
   const now = new Date();
   const bike = await db.bike.findUnique({
@@ -35,6 +40,7 @@ export default async function BikePage({ params }: Params) {
   });
   if (!bike) notFound();
 
+  const sync = GPS_PROVIDER.demo ? null : await starlineHealth();
   const contract = bike.contracts[0];
   const overdue = contract?.charges.filter((c) => isDebt(c, now)) ?? [];
   const balance = balanceOf(overdue);
@@ -48,7 +54,7 @@ export default async function BikePage({ params }: Params) {
         ? { text: "В аренде", tone: "ok" }
         : bike.status === "SERVICE"
           ? { text: "В ремонте", tone: "soon" }
-          : { text: "На складе", tone: "grey" };
+          : bike.status === "REVIEW" ? { text: "Требует сверки", tone: "soon" } : { text: "На складе", tone: "grey" };
 
   const facts: { label: string; value: React.ReactNode }[] = contract
     ? [
@@ -71,7 +77,7 @@ export default async function BikePage({ params }: Params) {
         { label: "Статус", value: chip.text },
         { label: "Модель", value: bike.model },
         { label: "Заряд батареи", value: GPS_PROVIDER.demo ? `${bike.battery}%` : "—" },
-        { label: "Место", value: bike.status === "SERVICE" ? "Ремонт" : `Склад · ${WAREHOUSE.address}` },
+        { label: "Место", value: bike.status === "REVIEW" ? "Не подтверждено" : bike.status === "SERVICE" ? "Ремонт" : `Склад · ${WAREHOUSE.address}` },
       ];
 
   // Маршрут за сегодня. Подпись старта — «Склад», если день начался у склада.
@@ -105,7 +111,12 @@ export default async function BikePage({ params }: Params) {
 
       <div className="row-wrap">
         <section aria-label="Где велосипед" className="card map-card" style={{ flex: "3 1 520px", minWidth: 0 }}>
-          <ParkMap
+          {sync ? <>
+            <LiveFleetMap bikes={[fleetMapBike(bike, sync, now)]} initialSelected={bike.code} tiles={crmTilePath()} sync={fleetSyncLabel(sync)} now={+now} single />
+            <Link href={"/?bike=" + encodeURIComponent(bike.code) + "#fleet-map"} className="link" style={{ display: "inline-block", margin: "4px 10px 8px" }}>
+              Открыть на карте парка →
+            </Link>
+          </> : <ParkMap
             alt={`Карта: маршрут ${bike.code}`}
             showCard={false}
             pins={here ? [
@@ -126,7 +137,7 @@ export default async function BikePage({ params }: Params) {
                 ? { left: startPct.left, top: startPct.top, label: `${startAtWarehouse ? "Склад" : "Старт"} · ${fmtTime(first.recordedAt)}`, below: true }
                 : { left: wh.left, top: wh.top, label: "Склад Велибери", below: true }
             }
-          />
+          />}
         </section>
 
         <section aria-label="Данные" style={{ flex: "2 1 320px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16 }}>

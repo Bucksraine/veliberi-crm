@@ -10,6 +10,7 @@ type Props = {
   bikes: { id: number; code: string }[];
   tariffs: { id: number; code: string; name: string; price: number; periodDays: number }[];
   today: string;
+  bikeId?: number;
 };
 
 function Field({ name, label, error, ...props }: InputHTMLAttributes<HTMLInputElement> & { name: string; label: string; error?: string }) {
@@ -22,7 +23,7 @@ function Field({ name, label, error, ...props }: InputHTMLAttributes<HTMLInputEl
   );
 }
 
-export function RentalImportForm({ bikes, tariffs, today }: Props) {
+export function RentalImportForm({ bikes, tariffs, today, bikeId }: Props) {
   const router = useRouter();
   const initial = tariffs.find((tariff) => tariff.code === "week") ?? tariffs[0];
   const [price, setPrice] = useState(initial ? String(initial.price) : "");
@@ -82,7 +83,7 @@ export function RentalImportForm({ bikes, tariffs, today }: Props) {
       <div className={`grid-2 ${styles.fields}`}>
         <div className="field">
           <label htmlFor="bikeId">Велосипед</label>
-          <select className="select" name="bikeId" id="bikeId" defaultValue="" required aria-invalid={!!errors.bikeId}>
+          <select className="select" name="bikeId" id="bikeId" defaultValue={bikeId ?? ""} required aria-invalid={!!errors.bikeId}>
             <option value="" disabled>{bikes.length ? "Выберите велосипед" : "Нет свободных велосипедов"}</option>
             {bikes.map((bike) => <option key={bike.id} value={bike.id}>{bike.code}</option>)}
           </select>

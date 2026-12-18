@@ -15,11 +15,11 @@ import { gpsLabel } from "@/lib/starline-view";
 
 export const metadata: Metadata = { title: "Велосипеды и GPS" };
 
-type Filter = "all" | "rent" | "stock" | "debt";
+type Filter = "all" | "rent" | "stock" | "debt" | "review";
 
 export default async function BikesPage({ searchParams }: { searchParams: Promise<{ f?: string; q?: string }> }) {
   const sp = await searchParams;
-  const filter: Filter = (["rent", "stock", "debt"] as const).find((f) => f === sp.f) ?? "all";
+  const filter: Filter = (["rent", "stock", "debt", "review"] as const).find((f) => f === sp.f) ?? "all";
   const q = (sp.q ?? "").trim().toLowerCase();
   const now = new Date();
   const [bikes, debts, sync] = await Promise.all([
@@ -31,13 +31,14 @@ export default async function BikesPage({ searchParams }: { searchParams: Promis
   const debtByBike = new Map(debts.map((d) => [d.bikeCode, d]));
   const rows = bikes
     .map((b) => ({ ...b, client: b.contracts[0]?.client, debt: debtByBike.get(b.code) }))
-    .filter((b) => (filter === "rent" ? b.status === "RENTED" : filter === "stock" ? b.status !== "RENTED" : filter === "debt" ? !!b.debt : true))
+    .filter((b) => (filter === "rent" ? b.status === "RENTED" : filter === "stock" ? b.status === "STOCK" : filter === "review" ? b.status === "REVIEW" : filter === "debt" ? !!b.debt : true))
     .filter((b) => !q || b.code.toLowerCase().includes(q) || b.client?.fullName.toLowerCase().includes(q));
 
   const counts = {
     all: bikes.length,
     rent: bikes.filter((b) => b.status === "RENTED").length,
-    stock: bikes.filter((b) => b.status !== "RENTED").length,
+    stock: bikes.filter((b) => b.status === "STOCK").length,
+    review: bikes.filter((b) => b.status === "REVIEW").length,
     debt: debts.length,
   };
   const tab = (id: Filter, label: string) => (
@@ -64,6 +65,7 @@ export default async function BikesPage({ searchParams }: { searchParams: Promis
           {tab("rent", "В аренде")}
           {tab("stock", "На складе")}
           {tab("debt", "С долгом")}
+          {counts.review > 0 && tab("review", "Требуют сверки")}
         </nav>
       </div>
       <div className="card table-wrap">
@@ -80,6 +82,8 @@ export default async function BikesPage({ searchParams }: { searchParams: Promis
                     <span className="status debt">{b.locked ? "Заблокирован · " : "Долг "}{rub(b.debt.sum)}</span>
                   ) : b.status === "RENTED" ? (
                     <span className="status ok">В аренде</span>
+                  ) : b.status === "REVIEW" ? (
+                    <span className="status soon">Требует сверки</span>
                   ) : b.status === "SERVICE" ? (
                     <span className="status soon">В ремонте</span>
                   ) : (

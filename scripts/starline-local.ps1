@@ -66,7 +66,12 @@ try {
     $start.Arguments = 'scripts/starline-discovery.mjs' + $(if ($Mode -eq 'AppOnly') { ' --app-only' }
         elseif ($Mode -eq 'FollowUp') { ' --follow-up' }
         elseif ($Mode -eq 'HistorySample') { ' --history-sample' } else { '' })
-    if ($Mode -eq 'Adapter') { $start.Arguments = '--import tsx scripts/starline-adapter-check.ts' }
+    if ($Mode -eq 'Adapter') {
+        if (!$env:DATABASE_URL -or !$env:DATABASE_URL.StartsWith('file:')) { throw 'Set DATABASE_URL explicitly for shared StarLine budget' }
+        $start.Arguments = '--import tsx scripts/starline-adapter-check.ts'
+        $start.EnvironmentVariables['STARLINE_MODE'] = 'read'
+        $start.EnvironmentVariables['VELIBERI_MODE'] = 'crm'
+    }
     $start.WorkingDirectory = $root
     $start.UseShellExecute = $false
     foreach ($key in @('NODE_DEBUG', 'NODE_DEBUG_NATIVE', 'NODE_OPTIONS', 'SSLKEYLOGFILE')) {

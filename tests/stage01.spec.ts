@@ -116,7 +116,8 @@ test("операторская CRM проходит полный сценари�
   expect(await db.bike.count()).toBe(0);
 
   await login(page);
-  await expect(page.getByText("GPS не подключён", { exact: true })).toBeVisible();
+  await expect(page.getByText("GPS StarLine", { exact: true })).toBeVisible();
+  await expect(page.locator("#fleet-map").getByText(/автоопрос выключен/)).toBeVisible();
   await page.goto(`${origin}/bikes`);
   await page.getByRole("button", { name: "Добавить велосипед" }).click();
   await page.getByRole("dialog").getByLabel("Номер", { exact: true }).fill("VB-906");
@@ -322,6 +323,7 @@ test("операторская CRM проходит полный сценари�
   const fleetNames = ["Синтетический трекер 051", "Синтетический трекер 052"];
   await db.starlineDevice.createMany({ data: fleetNames.map((alias, index) => ({
     externalId: "90000520" + index, alias, typeCode: 139, lastSeenAt: new Date(), connection: "OFFLINE",
+    ...(index === 0 ? { lat: 55.74, lng: 37.61, fixAt: new Date(Date.now() - 3_600_000), speedKmh: 0, accuracyM: 30 } : {}),
   })) });
   const existingBike = await db.bike.findUniqueOrThrow({ where: { code: "VB-916" } });
   const contractCount = await db.contract.count();
@@ -340,6 +342,12 @@ test("операторская CRM проходит полный сценари�
   const importedBike = await db.bike.findUniqueOrThrow({ where: { code: "VB-941" } });
   expect(importedBike.lat).toBeNull();
   expect(importedBike.gpsUpdatedAt).toBeNull();
+  expect(importedBike.status).toBe("REVIEW");
+  await page.goto(origin + "/bikes/VB-941");
+  await expect(page.getByRole("link", { name: "Выдать", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Подтвердить склад" })).toBeVisible();
+  await page.goto(origin + "/contracts/new?bike=VB-941");
+  await expect(page.getByRole("option", { name: /VB-941/ })).toHaveCount(0);
   expect((await db.starlineDevice.findUniqueOrThrow({ where: { bikeId: existingBike.id } })).alias).toBe(fleetNames[1]);
   await openImport();
   await page.getByLabel("ФИО клиента").fill("Тестовый Импорт Старлайн");
@@ -357,6 +365,15 @@ test("операторская CRM проходит полный сценари�
   await expect(page.getByRole("region", { name: "GPS StarLine" })).toContainText(fleetNames[0]);
   await expect(page.getByRole("region", { name: "GPS StarLine" })).toContainText("StarLine не на связи");
   await expect(page.getByText("В аренде", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Открыть на карте парка" }).click();
+  const liveMap = page.locator("#fleet-map");
+  await expect(liveMap.locator("[data-ready=true]")).toBeVisible();
+  await expect(liveMap.getByText(/Последняя известная позиция.*устарела/)).toBeVisible();
+  await expect(liveMap.getByText("0 км/ч при фиксации")).toBeVisible();
+  await expect(liveMap.getByRole("link", { name: "Тестовый Импорт Старлайн" })).toBeVisible();
+  await expect(liveMap.getByRole("link", { name: /БУМ-STARLINE/ })).toBeVisible();
+  await liveMap.getByRole("link", { name: /К оплате/ }).click();
+  await expect(page.getByRole("link", { name: /Начисления выбранного договора/ })).toBeVisible();
   expect(await db.starlineBindingEvent.count()).toBe(2);
 
   const user = await db.user.findFirstOrThrow();
