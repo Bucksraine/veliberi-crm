@@ -7,6 +7,8 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { PrismaClient } from "@prisma/client";
+import { PDFDocument } from "pdf-lib";
+import sharp from "sharp";
 import { addDays, mskDateInput, startOfDay } from "../src/lib/dates";
 import { databaseCommand, executeLocal, isolatedEnvironment, operatorPassword, stageTools, testerName, testerPhone } from "./local-runtime";
 
@@ -125,16 +127,44 @@ test("операторская CRM проходит полный сценари�
   await page.getByLabel("Паспорт").fill("00 00 000001");
   await page.getByLabel("Телефон", { exact: true }).fill(testerPhone);
   await page.getByLabel(/Первый платёж/).uncheck();
+  await page.getByRole("button", { name: "Оформить аренду" }).click();
+  await expect(page.getByRole("status")).toContainText("Договор № 000001");
+  await page.getByRole("link", { name: "Предпросмотр договора" }).click();
+  await expect(page.getByRole("article", { name: "Предпросмотр договора" })).toContainText("ПРЕДПРОСМОТР");
   const downloadWaiter = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Сформировать договор · DOCX" }).click();
+  await page.getByRole("link", { name: "Скачать черновик DOCX" }).click();
   const download = await downloadWaiter;
   expect(download.suggestedFilename()).toMatch(/\.docx$/);
-  await expect(page.getByRole("status")).toContainText("Договор № 1 оформлен");
   const contract = await db.contract.findFirstOrThrow({ include: { client: true, charges: true } });
-  const doc = await page.request.get(`${origin}/api/contracts/${contract.id}/docx`);
+  const documentUrl = `${origin}/api/contracts/${contract.id}/docx`;
+  expect((await page.request.get(documentUrl)).status()).toBe(404);
+  expect((await page.request.post(documentUrl, { headers: { origin } })).status()).toBe(409);
+  const doc = await page.request.get(documentUrl + "?preview=1");
   expect(doc.status()).toBe(200);
   expect(doc.headers()["cache-control"]).toBe("private, no-store");
   expect((await doc.body()).subarray(0, 2).toString()).toBe("PK");
+  const pdf = await PDFDocument.create();
+  pdf.addPage();
+  const pdfBytes = Buffer.from(await pdf.save());
+  const invalid = await page.request.post(`${origin}/api/contracts/${contract.id}/signed`, {
+    headers: { origin }, multipart: { files: { name: "test.pdf", mimeType: "application/pdf", buffer: Buffer.from("invalid file") } },
+  });
+  expect(invalid.status()).toBe(400);
+  const pdfFile = { name: "synthetic.pdf", mimeType: "application/pdf", buffer: pdfBytes };
+  await page.getByLabel("Один PDF или до 8 фотографий страниц").setInputFiles(pdfFile);
+  await page.getByRole("button", { name: "Загрузить экземпляр" }).click();
+  await expect(page.getByRole("status")).toContainText("Подписанный экземпляр сохранён");
+  const history = page.getByRole("region", { name: "История документов" });
+  const savedLink = await history.getByRole("link", { name: /Скачать Подписанный/ }).getAttribute("href");
+  expect((await request.get(origin + savedLink)).status()).toBe(401);
+  expect(await (await page.request.get(origin + savedLink)).body()).toEqual(pdfBytes);
+  const picture = await sharp({ create: { width: 16, height: 24, channels: 3, background: "white" } }).png().toBuffer();
+  await page.getByLabel("Один PDF или до 8 фотографий страниц").setInputFiles(["01.png", "02.png"].map((name) => ({
+    name, mimeType: "image/png", buffer: picture,
+  })));
+  await page.getByRole("button", { name: "Загрузить экземпляр" }).click();
+  await expect(history.getByText("Подписанный экземпляр · версия 2")).toBeVisible();
+  await expect(history.getByRole("link", { name: /Скачать Страница/ })).toHaveCount(2);
 
   const intent = await db.paymentIntent.create({ data: { clientId: contract.clientId, amount: 4000, method: "sbp" } });
   for (const route of ["/app", "/app/login", "/app/pay", `/app/checkout?id=${intent.id}`]) {
@@ -224,6 +254,14 @@ test("операторская CRM проходит полный сценари�
     expect(imported.contract.periodDays).toBe(example.advance ? 14 : 7);
     if (example.advance) expect(mskDateInput(imported.paidThrough!)).toBe(mskDateInput(addDays(today, 8)));
     expect((await page.request.get(`${origin}/api/contracts/${imported.contractId}/docx`)).status()).toBe(404);
+    if (index === 0) {
+      expect((await page.request.post(`${origin}/api/contracts/${imported.contractId}/signed`, {
+        headers: { origin }, multipart: { files: pdfFile },
+      })).status()).toBe(201);
+      expect(await db.contractDocument.count({ where: { contractId: imported.contractId, kind: "SIGNED" } })).toBe(1);
+      expect((await page.request.get(origin + savedLink!.replace(`/${contract.id}/files/`, `/${imported.contractId}/files/`))).status()).toBe(404);
+      expect(await db.payment.count({ where: { contractId: imported.contractId } })).toBe(0);
+    }
     if (example.debt) {
       await page.getByRole("button", { name: "Отметить оплату" }).click();
       await page.getByRole("button", { name: "Принять оплату" }).click();

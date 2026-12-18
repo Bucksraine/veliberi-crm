@@ -50,9 +50,9 @@ export default async function BikePage({ params }: Params) {
     ? [
         { label: "Арендатор", value: <Link href={`/clients/${contract.clientId}`} style={{ color: "inherit" }}>{contract.client.fullName}</Link> },
         { label: "Тариф", value: `${contract.tariff.name} · ${rub(contract.price)}` },
-        { label: "Договор", value: contract.rentalImport
-          ? `Бумажный · ${rentalNumber(contract)}`
-          : <a href={`/api/contracts/${contract.id}/docx`} style={{ color: "inherit" }}>№ {contract.number} от {fmtDayMonth(contract.startAt)}</a> },
+        { label: "Договор", value: <Link href={`/contracts/${contract.id}`} style={{ color: "inherit" }}>
+          {contract.rentalImport ? `Бумажный · ${rentalNumber(contract)}` : `${rentalNumber(contract)} от ${fmtDayMonth(contract.startAt)}`}
+        </Link> },
         debt > 0
           ? { label: "Просрочка", value: overdue[0].kind === "OPENING_BALANCE" && !contract.rentalImport?.openingDueAt
             ? "Перенесённый долг" : daysText(overdueDays(overdue[0].dueAt, now)) }

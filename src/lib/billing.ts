@@ -5,6 +5,7 @@ import { rub } from "./money";
 import { WAREHOUSE } from "./geo";
 import { periodWords } from "./billing-words";
 import { sqliteWrite as billingTransaction } from "./sqlite-write";
+import { nextContractNumber } from "./contract-sequence";
 
 type Tx = Prisma.TransactionClient;
 
@@ -117,6 +118,7 @@ type RentalInput = {
   fullName: string;
   passport: string;
   phone: string;
+  registrationAddress?: string;
   telegramUsername: string | null;
   bikeId: number;
   tariffId: number;
@@ -156,6 +158,7 @@ async function saveRentalClient(input: RentalInput, tx: Tx) {
     fullName: input.fullName,
     passport: input.passport,
     phone: input.phone,
+    ...(input.registrationAddress !== undefined ? { registrationAddress: input.registrationAddress } : {}),
     ...(input.telegramUsername ? { telegramUsername: input.telegramUsername } : {}),
   };
   if (client) return tx.client.update({ where: { id: client.id }, data: person });
@@ -167,8 +170,7 @@ export async function issueBike(input: IssueInput, now = new Date()) {
   return billingTransaction(async (tx) => {
     const { bike, tariff } = await rentalBikeAndTariff(input, tx);
     const client = await saveRentalClient(input, tx);
-    const last = await tx.contract.findFirst({ where: { number: { gt: 0 } }, orderBy: { number: "desc" }, select: { number: true } });
-    const number = (last?.number ?? 0) + 1;
+    const number = await nextContractNumber(tx);
     const startAt = now;
     const periodStart = startOfDay(now);
 

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import { Download, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { db } from "@/lib/db";
 import { chargeState } from "@/lib/billing";
 import { payStatus } from "@/lib/clients";
@@ -136,15 +136,13 @@ export default async function ClientPage({ params }: Params) {
               <tbody>
                 {client.contracts.map((c) => (
                   <tr key={c.id}>
-                    <td style={{ fontWeight: 600 }}>{c.rentalImport ? rentalNumber(c) : <>№ {c.number}</>}</td>
+                    <td style={{ fontWeight: 600 }}><Link href={`/contracts/${c.id}`}>{rentalNumber(c)}</Link></td>
                     <td><Link href={`/bikes/${c.bike.code}`} className="bike-tag">{c.bike.code}</Link></td>
                     <td className="soft">{c.tariff.name} · {rub(c.price)}</td>
                     <td className="soft">{fmtDayMonth(c.startAt)}{c.closedAt ? ` — ${fmtDayMonth(c.closedAt)}` : ""}</td>
                     <td><span className={`status ${c.status === "ACTIVE" ? "ok" : "grey"}`}>{c.status === "ACTIVE" ? "Действует" : "Закрыт"}</span></td>
                     <td style={{ textAlign: "right" }}>
-                      {c.rentalImport ? <span className="soft">Бумажный договор</span> : <a href={`/api/contracts/${c.id}/docx`} className="link" style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
-                        <Download size={14} aria-hidden /> DOCX
-                      </a>}
+                      <Link href={`/contracts/${c.id}`} className="link">{c.rentalImport ? "Бумажный договор" : "Документы"}</Link>
                     </td>
                   </tr>
                 ))}

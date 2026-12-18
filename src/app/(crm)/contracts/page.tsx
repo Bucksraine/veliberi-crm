@@ -1,11 +1,12 @@
 import Link from "next/link";
 import type { Metadata } from "next";
-import { Download, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { db } from "@/lib/db";
 import { fmtDate } from "@/lib/dates";
 import { rub } from "@/lib/money";
 import { RowLink } from "@/components/RowLink";
 import { rentalNumber } from "@/lib/rental-label";
+import { documentStatus } from "@/lib/contract-documents";
 
 export const metadata: Metadata = { title: "Договоры" };
 
@@ -15,7 +16,7 @@ export default async function ContractsPage({ searchParams }: { searchParams: Pr
   const [contracts, activeCount, closedCount] = await Promise.all([
     db.contract.findMany({
       where: filter ? { status: filter } : undefined,
-      include: { client: true, bike: true, tariff: true, rentalImport: true },
+      include: { client: true, bike: true, tariff: true, rentalImport: true, documents: { select: { kind: true }, distinct: ["kind"] } },
       orderBy: { number: "desc" },
     }),
     db.contract.count({ where: { status: "ACTIVE" } }),
@@ -47,21 +48,21 @@ export default async function ContractsPage({ searchParams }: { searchParams: Pr
       <div className="card table-wrap">
         <table className="table" style={{ minWidth: 760 }}>
           <thead>
-            <tr><th>Номер</th><th>Клиент</th><th>Велосипед</th><th>Тариф</th><th>Период</th><th>Статус</th><th><span className="sr-only">Файл</span></th></tr>
+            <tr><th>Номер</th><th>Клиент</th><th>Велосипед</th><th>Тариф</th><th>Период</th><th>Статус</th><th>Документ</th></tr>
           </thead>
           <tbody>
             {contracts.map((c) => (
-              <RowLink key={c.id} href={`/clients/${c.clientId}`}>
-                <td style={{ fontWeight: 700 }}>{rentalNumber(c)}</td>
-                <td style={{ fontWeight: 600 }}>{c.client.fullName}</td>
+              <RowLink key={c.id} href={`/contracts/${c.id}`}>
+                <td style={{ fontWeight: 700 }}><Link href={`/contracts/${c.id}`}>{rentalNumber(c)}</Link></td>
+                <td style={{ fontWeight: 600 }}><Link href={`/clients/${c.clientId}`}>{c.client.fullName}</Link></td>
                 <td><Link href={`/bikes/${c.bike.code}`} className="bike-tag">{c.bike.code}</Link></td>
                 <td className="soft">{c.tariff.name} · {rub(c.price)}</td>
                 <td className="soft">с {fmtDate(c.startAt)}{c.closedAt ? ` по ${fmtDate(c.closedAt)}` : ""}</td>
                 <td><span className={`status ${c.status === "ACTIVE" ? "ok" : "grey"}`}>{c.status === "ACTIVE" ? "Действует" : "Закрыт"}</span></td>
                 <td style={{ textAlign: "right" }}>
-                  {c.rentalImport ? <span className="soft">Бумажный договор</span> : <a href={`/api/contracts/${c.id}/docx`} className="link" style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
-                    <Download size={14} aria-hidden /> DOCX
-                  </a>}
+                  <Link href={`/contracts/${c.id}`} className="link">
+                    {c.rentalImport && !c.documents.length ? "Бумажный договор" : documentStatus(c.documents.map((d) => d.kind))}
+                  </Link>
                 </td>
               </RowLink>
             ))}

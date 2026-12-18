@@ -16,9 +16,6 @@ export async function middleware(req: NextRequest) {
     return NextResponse.next();
   }
 
-  // Договор в DOCX скачивают и администратор, и курьер (свой) — проверка внутри маршрута.
-  if (path.startsWith("/api/contracts/")) return NextResponse.next();
-
   const session = await verifySession(req.cookies.get(SESSION_COOKIE)?.value);
   const isLogin = path === "/login";
   if (!session && !isLogin) {
@@ -33,6 +30,6 @@ export async function middleware(req: NextRequest) {
 }
 
 export const config = {
-  // Всё, кроме статики Next и файлов из public/ (у них есть расширение).
-  matcher: ["/((?!_next/|.*\\.[a-zA-Z0-9]+$).*)"],
+  // Маршруты документов сами авторизуют запрос и ограничивают поток загрузки.
+  matcher: ["/((?!_next/|api/contracts/|.*\\.[a-zA-Z0-9]+$).*)"],
 };

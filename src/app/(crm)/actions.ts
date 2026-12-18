@@ -53,6 +53,7 @@ const person = {
 const issueSchema = z.object({
   clientId: z.coerce.number().int().positive().optional(),
   ...person,
+  registrationAddress: z.string().trim().max(250).optional(),
   bikeId: z.coerce.number().int().positive({ message: "Выберите велосипед" }),
   tariffId: z.coerce.number().int().positive({ message: "Выберите тариф" }),
   paidNow: z.boolean(),

@@ -22,6 +22,7 @@ model Client {
   fullName       String
   // Пусто у тех, кто зарегистрировался в приложении и ещё не получал велосипед.
   passport       String     @default("")
+  registrationAddress String @default("")
   phone          String
   // Откуда пришёл: crm — заведён при выдаче, app — сам зарегистрировался в приложении.
   source         String     @default("crm")
@@ -206,10 +207,41 @@ model Contract {
   paymentOperations PaymentOperation[]
   rentalImport RentalImport?
   closureAudit Json?
+  documentFrameNumber String @default("")
+  documentHandoverAddress String @default("")
+  documents ContractDocument[]
 
   @@index([status])
   @@index([clientId])
   @@index([bikeId])
+}
+
+model ContractDocument {
+  id            Int      @id @default(autoincrement())
+  contractId    Int
+  kind          String
+  version       Int
+  templateHash  String?
+  createdAt     DateTime @default(now())
+  actorId       Int
+  actorName     String
+  contract      Contract @relation(fields: [contractId], references: [id], onDelete: Restrict)
+  files         ContractDocumentFile[]
+
+  @@unique([contractId, kind, version])
+}
+
+model ContractDocumentFile {
+  id         Int @id @default(autoincrement())
+  documentId Int
+  position   Int
+  name       String
+  mime       String
+  sha256     String
+  content    Bytes
+  document   ContractDocument @relation(fields: [documentId], references: [id], onDelete: Restrict)
+
+  @@unique([documentId, position])
 }
 
 // Начисление за период аренды. Долг = начисления с прошедшим сроком, где paid < amount.

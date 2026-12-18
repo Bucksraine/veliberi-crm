@@ -1,6 +1,7 @@
 import "server-only";
 import { db } from "./db";
-import { DEFAULT_CITY, DEFAULT_REQUISITES } from "./contractText";
+const DEFAULT_REQUISITES = "[Реквизиты Велибери]";
+const DEFAULT_CITY = "г. Москва";
 
 const KEYS = ["company.requisites", "company.city", "company.hotline", "company.supportTelegram"];
 

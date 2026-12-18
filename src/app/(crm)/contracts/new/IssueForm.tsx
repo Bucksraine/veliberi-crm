@@ -2,15 +2,16 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { Check, Download, Search, UserRound } from "lucide-react";
-import { contractParagraphs } from "@/lib/contractText";
+import { Check, Search, UserRound } from "lucide-react";
+import { daysText } from "@/lib/dates";
+import { formatContractNumber } from "@/lib/rental-label";
 import { rub } from "@/lib/money";
 import { issueBikeAction } from "../../actions";
 
 type Props = {
-  bikes: { id: number; code: string }[];
-  tariffs: { id: number; code: string; name: string; price: number }[];
-  clients: { id: number; fullName: string; passport: string; phone: string; telegramUsername: string | null; active: boolean }[];
+  bikes: { id: number; code: string; model: string }[];
+  tariffs: { id: number; code: string; name: string; price: number; periodDays: number }[];
+  clients: { id: number; fullName: string; passport: string; phone: string; registrationAddress: string; telegramUsername: string | null; active: boolean }[];
   nextNumber: number;
   today: string;
   company: { requisites: string; city: string };
@@ -27,6 +28,7 @@ export function IssueForm({ bikes, tariffs, clients, nextNumber, today, company,
   const [fio, setFio] = useState(pre?.fullName ?? "");
   const [passport, setPassport] = useState(pre?.passport ?? "");
   const [phone, setPhone] = useState(pre?.phone ?? "");
+  const [registrationAddress, setRegistrationAddress] = useState(pre?.registrationAddress ?? "");
   const [tg, setTg] = useState(pre?.telegramUsername ? `@${pre.telegramUsername}` : "");
   const [bikeId, setBikeId] = useState<number | undefined>(initialBikeId ?? bikes[0]?.id);
   const [tariffId, setTariffId] = useState<number | undefined>(tariffs.find((t) => t.code === "week")?.id ?? tariffs[0]?.id);
@@ -62,6 +64,7 @@ export function IssueForm({ bikes, tariffs, clients, nextNumber, today, company,
     setFio(c.fullName);
     setPassport(c.passport);
     setPhone(c.phone);
+    setRegistrationAddress(c.registrationAddress);
     setTg(c.telegramUsername ? `@${c.telegramUsername}` : "");
     setPicker(false);
     setErrors({});
@@ -71,7 +74,7 @@ export function IssueForm({ bikes, tariffs, clients, nextNumber, today, company,
     e.preventDefault();
     setError(null);
     start(async () => {
-      const r = await issueBikeAction({ clientId, fullName: fio, passport, phone, telegramUsername: tg, bikeId: bikeId ?? 0, tariffId: tariffId ?? 0, paidNow, method: "cash" });
+      const r = await issueBikeAction({ clientId, fullName: fio, passport, phone, registrationAddress, telegramUsername: tg, bikeId: bikeId ?? 0, tariffId: tariffId ?? 0, paidNow, method: "cash" });
       if (!r.ok) {
         setErrors(r.fields ?? {});
         setError(r.error);
@@ -79,24 +82,11 @@ export function IssueForm({ bikes, tariffs, clients, nextNumber, today, company,
       }
       setErrors({});
       setDone(r.data!);
-      // Сразу отдаём файл договора на печать.
-      window.location.href = `/api/contracts/${r.data!.contractId}/docx`;
+
     });
   };
 
-  const paragraphs = contractParagraphs({
-    number: done?.number ?? nextNumber,
-    date: today,
-    city: company.city,
-    requisites: company.requisites,
-    fio: fio || "ФИО клиента",
-    passport: passport || "серия и номер",
-    phone: phone || "телефон",
-    bike: bike?.code ?? "—",
-    price: tariff?.price ?? 0,
-    tariffCode: tariff?.code ?? "week",
-  });
-  const isEmpty = (v: string) => v === "ФИО клиента" || v === "серия и номер" || v === "телефон" || v === "—";
+
 
   const field = (id: string, label: string, value: string, set: (v: string) => void, type = "text", ph?: string) => (
     <div className="field">
@@ -139,6 +129,7 @@ export function IssueForm({ bikes, tariffs, clients, nextNumber, today, company,
           {field("passport", "Паспорт", passport, setPassport, "text", "45 12 345678")}
           {field("phone", "Телефон", phone, setPhone, "tel", "+7 900 000-00-00")}
         </div>
+        {field("registrationAddress", "Адрес регистрации", registrationAddress, setRegistrationAddress)}
         {field("telegramUsername", "Telegram курьера", tg, setTg, "text", "@username")}
         <div className="grid-2">
           <div className="field">
@@ -171,36 +162,33 @@ export function IssueForm({ bikes, tariffs, clients, nextNumber, today, company,
         {done ? (
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <div className="alert ok" role="status">
-              Договор № {done.number} оформлен, {done.bikeCode} в аренде. Файл скачивается…
+              Аренда оформлена, {done.bikeCode} выдан. Договор № {formatContractNumber(done.number)}.
             </div>
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-              <a href={`/api/contracts/${done.contractId}/docx`} className="btn btn-light"><Download size={16} aria-hidden /> Скачать ещё раз</a>
+              <Link href={`/contracts/${done.contractId}?preview=1`} className="btn btn-light">Предпросмотр договора</Link>
               <Link href={`/bikes/${done.bikeCode}`} className="btn btn-light">Карточка {done.bikeCode}</Link>
               <Link href={`/clients/${done.clientId}`} className="btn btn-light">Клиент</Link>
             </div>
           </div>
         ) : (
           <button className="btn btn-dark btn-block" disabled={pending || !bikes.length}>
-            <Download size={18} strokeWidth={2.2} color="#5CC85A" aria-hidden />
-            {pending ? "Оформляем…" : "Сформировать договор · DOCX"}
+            <Check size={18} strokeWidth={2.2} color="#5CC85A" aria-hidden />
+            {pending ? "Оформляем…" : "Оформить аренду"}
           </button>
         )}
       </form>
 
-      <article aria-label="Предпросмотр договора" className="doc" style={{ flex: "1.3 1 440px", minWidth: 0 }}>
-        <span className="badge">Заполняется автоматически</span>
-        <div className="title">ДОГОВОР № {done?.number ?? nextNumber}</div>
-        <div className="subtitle">аренды электровелосипеда</div>
+      <article aria-label="Данные для договора" className="doc" style={{ flex: "1.3 1 440px", minWidth: 0 }}>
+        <span className="badge">Сверка данных перед выдачей</span>
+        <div className="title">Договор № {formatContractNumber(done?.number ?? nextNumber)}</div>
+        <div className="subtitle">Договор аренды электровелосипеда</div>
         <div className="meta"><span>{company.city}</span><span>{today}</span></div>
-        {paragraphs.map((parts, i) => (
-          <p key={i} style={i === paragraphs.length - 1 ? { marginBottom: 0 } : undefined}>
-            {parts.map((p, j) => (typeof p === "string" ? p : <mark key={j} className={isEmpty(p.v) ? "empty" : undefined}>{p.v}</mark>))}
-          </p>
-        ))}
-        <div className="signs">
-          <span>Арендодатель ____________</span>
-          <span>Арендатор ____________</span>
-        </div>
+        <p>Арендатор <mark>{fio || "—"}</mark></p>
+        <p>Паспорт <mark>{passport || "—"}</mark></p>
+        <p>Адрес регистрации <mark>{registrationAddress || "—"}</mark></p>
+        <p>Телефон <mark>{phone || "—"}</mark></p>
+        <p>Велосипед <mark>{bike ? `${bike.code} · ${bike.model}` : "—"}</mark></p>
+        <p>Тариф <mark>{tariff ? `${tariff.name} · ${rub(tariff.price)} за ${daysText(tariff.periodDays)}` : "—"}</mark></p>
       </article>
     </div>
   );
