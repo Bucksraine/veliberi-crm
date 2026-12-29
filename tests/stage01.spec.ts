@@ -14,6 +14,7 @@ import { databaseCommand, executeLocal, isolatedEnvironment, operatorPassword, s
 
 const directory = mkdtempSync(join(tmpdir(), "veliberi-browser-"));
 const env = isolatedEnvironment(join(directory, "crm.db"));
+env.CRM_MAP_PMTILES_PATH = process.env.PLAYWRIGHT_CRM_PMTILES_PATH ?? "";
 const db = new PrismaClient({ datasourceUrl: env.DATABASE_URL });
 let services: ChildProcess[] = [];
 let output = "";
@@ -338,6 +339,7 @@ test("операторская CRM проходит полный сценари�
   await fleetDialog.getByRole("button", { name: "Импортировать · 2" }).click();
   await expect(fleetDialog).toBeHidden();
   await expect(page.getByText("VB-941", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Требуют сверки · 1" })).toBeVisible();
   expect(await db.contract.count()).toBe(contractCount);
   const importedBike = await db.bike.findUniqueOrThrow({ where: { code: "VB-941" } });
   expect(importedBike.lat).toBeNull();
@@ -365,6 +367,15 @@ test("операторская CRM проходит полный сценари�
   await expect(page.getByRole("region", { name: "GPS StarLine" })).toContainText(fleetNames[0]);
   await expect(page.getByRole("region", { name: "GPS StarLine" })).toContainText("StarLine не на связи");
   await expect(page.getByText("В аренде", { exact: true })).toBeVisible();
+  const mappedContract = await db.contract.findFirstOrThrow({ where: { bikeId: importedBike.id, status: "ACTIVE" } });
+  await page.goto(`${origin}/contracts/${mappedContract.id}`);
+  const mappedPenalties = page.getByRole("region", { name: "Штрафы по договору" });
+  await mappedPenalties.getByRole("button", { name: "Начислить штраф" }).click();
+  await page.getByLabel("Вид штрафа").selectOption("NO_NOTICE");
+  await page.getByLabel("Основание начисления").fill("Синтетическая сверка карты 054");
+  await page.getByRole("dialog").getByRole("button", { name: "Подтвердить" }).click();
+  await expect(mappedPenalties.getByText(/Нет уведомления за три дня/)).toBeVisible();
+  await page.goto(`${origin}/bikes/VB-941`);
   await page.getByRole("link", { name: "Открыть на карте парка" }).click();
   const liveMap = page.locator("#fleet-map");
   await expect(liveMap.locator("[data-ready=true]")).toBeVisible();
@@ -372,8 +383,28 @@ test("операторская CRM проходит полный сценари�
   await expect(liveMap.getByText("0 км/ч при фиксации")).toBeVisible();
   await expect(liveMap.getByRole("link", { name: "Тестовый Импорт Старлайн" })).toBeVisible();
   await expect(liveMap.getByRole("link", { name: /БУМ-STARLINE/ })).toBeVisible();
-  await liveMap.getByRole("link", { name: /К оплате/ }).click();
+  if (env.CRM_MAP_PMTILES_PATH) {
+    await expect(liveMap.locator(".live-map-basemap canvas.leaflet-tile-loaded").first()).toBeVisible();
+    await expect(liveMap.locator(".leaflet-control-attribution").getByRole("link", { name: "OpenStreetMap" })).toBeVisible();
+    await expect(liveMap.locator(".leaflet-attribution-flag")).toHaveCount(0);
+  }
+  await liveMap.getByRole("link", { name: "К оплате 500 ₽" }).click();
   await expect(page.getByRole("link", { name: /Начисления выбранного договора/ })).toBeVisible();
+  await page.getByRole("button", { name: "Отметить оплату" }).first().click();
+  await page.getByLabel("Сумма, ₽").fill("200");
+  await page.getByRole("button", { name: "Принять оплату" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.goto(`${origin}/?bike=VB-941`);
+  await expect(liveMap.getByRole("link", { name: "К оплате 300 ₽" })).toBeVisible();
+  await page.goto(`${origin}/bikes/VB-941`);
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Принять на склад" }).click();
+  await expect(page.getByRole("link", { name: "Выдать", exact: true })).toBeVisible();
+  await page.goto(`${origin}/bikes?f=debt`);
+  await expect(page.getByText("VB-941", { exact: true })).toHaveCount(0);
+  await page.goto(origin);
+  await expect(page.getByRole("region", { name: "Требуют внимания" }).getByRole("link", { name: /Тестовый Импорт Старлайн/ }))
+    .toHaveAttribute("href", `/contracts/${mappedContract.id}`);
   expect(await db.starlineBindingEvent.count()).toBe(2);
 
   const user = await db.user.findFirstOrThrow();

@@ -9,6 +9,7 @@ next-env.d.ts
 .stage01-cache/
 .stage02-local/
 .stage03-local/
+public/map-data/
 .env.telegram-test
 playwright-report/
 test-results/

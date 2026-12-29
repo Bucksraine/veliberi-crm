@@ -59,3 +59,8 @@ export function crmTilePath() {
   const path = process.env.CRM_MAP_TILE_PATH;
   return path && /^\/(?:[a-zA-Z0-9_-]+\/)+\{z\}\/\{x\}\/\{y\}\.(?:png|webp|jpg)$/.test(path) ? path : null;
 }
+
+export function crmArchivePath() {
+  const path = process.env.CRM_MAP_PMTILES_PATH;
+  return path && /^\/map-data\/[a-zA-Z0-9_-]+\.pmtiles$/.test(path) ? path : null;
+}

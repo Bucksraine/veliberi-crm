@@ -26,6 +26,7 @@
   },
   "dependencies": {
     "@prisma/client": "6.19.3",
+    "@protomaps/basemaps": "5.7.2",
     "bcryptjs": "3.0.2",
     "concurrently": "9.2.5",
     "dotenv": "17.2.2",
@@ -37,7 +38,9 @@
     "lucide-react": "0.544.0",
     "next": "15.5.31",
     "pdf-lib": "1.17.1",
+    "pmtiles": "3.2.1",
     "prisma": "6.19.3",
+    "protomaps-leaflet": "5.1.0",
     "qrcode": "1.5.4",
     "react": "19.1.1",
     "react-dom": "19.1.1",

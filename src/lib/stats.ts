@@ -47,12 +47,11 @@ export function pctChange(cur: number, prev: number): number {
 
 export async function overviewKpis(now = new Date()) {
   const weekAgo = addDays(now, -7);
-  const [rented, stock, totalBikes, rentedThen, bikesThen, debts, debtorsThen, payWeek, payPrev] = await Promise.all([
+  const [rented, stock, totalBikes, rentedThen, debts, debtorsThen, payWeek, payPrev] = await Promise.all([
     db.bike.count({ where: { status: "RENTED" } }),
     db.bike.count({ where: { status: "STOCK" } }),
     db.bike.count(),
     rentedAt(weekAgo),
-    db.bike.count({ where: { createdAt: { lte: weekAgo } } }),
     debtors(now),
     debtorsAt(weekAgo),
     paymentsSum(addDays(now, -7), now),
@@ -61,7 +60,7 @@ export async function overviewKpis(now = new Date()) {
   const debtorClients = new Set(debts.map((d) => d.clientId)).size;
   return {
     rented: { value: rented, delta: rented - rentedThen },
-    stock: { value: stock, delta: stock - Math.max(0, bikesThen - rentedThen) },
+    stock: { value: stock },
     totalBikes,
     debtors: { value: debtorClients, delta: debtorClients - debtorsThen },
     payments: { value: payWeek, delta: pctChange(payWeek, payPrev) },

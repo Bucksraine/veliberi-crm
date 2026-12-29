@@ -28,9 +28,12 @@ export default async function BikesPage({ searchParams }: { searchParams: Promis
     debtors(now),
     starlineHealth(),
   ]);
-  const debtByBike = new Map(debts.map((d) => [d.bikeCode, d]));
-  const rows = bikes
-    .map((b) => ({ ...b, client: b.contracts[0]?.client, debt: debtByBike.get(b.code) }))
+  const debtByContract = new Map(debts.map((d) => [d.contractId, d]));
+  const fleet = bikes.map((b) => {
+    const active = b.contracts[0];
+    return { ...b, client: active?.client, debt: active && debtByContract.get(active.id) };
+  });
+  const rows = fleet
     .filter((b) => (filter === "rent" ? b.status === "RENTED" : filter === "stock" ? b.status === "STOCK" : filter === "review" ? b.status === "REVIEW" : filter === "debt" ? !!b.debt : true))
     .filter((b) => !q || b.code.toLowerCase().includes(q) || b.client?.fullName.toLowerCase().includes(q));
 
@@ -39,7 +42,7 @@ export default async function BikesPage({ searchParams }: { searchParams: Promis
     rent: bikes.filter((b) => b.status === "RENTED").length,
     stock: bikes.filter((b) => b.status === "STOCK").length,
     review: bikes.filter((b) => b.status === "REVIEW").length,
-    debt: debts.length,
+    debt: fleet.filter((b) => !!b.debt).length,
   };
   const tab = (id: Filter, label: string) => (
     <Link href={id === "all" ? "/bikes" : `/bikes?f=${id}`} aria-current={filter === id ? "true" : undefined} scroll={false}>{label} · {counts[id]}</Link>

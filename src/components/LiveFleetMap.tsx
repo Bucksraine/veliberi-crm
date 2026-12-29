@@ -5,7 +5,7 @@ import type * as Leaflet from "leaflet";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Bike, LocateFixed } from "lucide-react";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { loadFleetRoute } from "@/app/(crm)/map-actions";
 import { clusterProjected, FLEET_COLORS, type FleetMapBike } from "@/lib/fleet-map";
 import { WAREHOUSE } from "@/lib/geo";
@@ -86,8 +86,10 @@ function moscowInput(time: number) {
   return new Date(time + 3 * 60 * 60_000).toISOString().slice(0, 16);
 }
 
-export function LiveFleetMap({ bikes, initialSelected, tiles, sync, now, single = false }: {
-  bikes: FleetMapBike[]; initialSelected?: string; tiles: string | null; sync: string; now: number; single?: boolean;
+const OSM_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
+
+export function LiveFleetMap({ bikes, initialSelected, archive, tiles, sync, now, single = false }: {
+  bikes: FleetMapBike[]; initialSelected?: string; archive?: string | null; tiles: string | null; sync: string; now: number; single?: boolean;
 }) {
   const router = useRouter();
   const host = useRef<HTMLDivElement>(null);
@@ -96,7 +98,7 @@ export function LiveFleetMap({ bikes, initialSelected, tiles, sync, now, single 
   const [engine, setEngine] = useState<Engine>();
   const [selected, setSelected] = useState(initialSelected ?? "");
   const [group, setGroup] = useState<string[]>([]);
-  const [tileError, setTileError] = useState(false);
+  const [basemapStatus, setBasemapStatus] = useState(archive ? "Загрузка подложки…" : tiles ? "" : "Координатная сетка");
   const [mapError, setMapError] = useState(false);
   const [routeOpen, setRouteOpen] = useState(false);
   const [period, setPeriod] = useState({ from: moscowInput(now - 60 * 60_000), to: moscowInput(now) });
@@ -106,7 +108,8 @@ export function LiveFleetMap({ bikes, initialSelected, tiles, sync, now, single 
   const [pending, start] = useTransition();
   const bike = bikes.find((item) => item.code === selected);
   const tracks = route?.code === selected ? route.tracks : undefined;
-  const loadedPoint = tracks ? tracks.flat()[pointIndex] : undefined;
+  const points = useMemo(() => tracks?.flat() ?? [], [tracks]);
+  const loadedPoint = points[pointIndex];
   const missing = bikes.filter((item) => !item.position).length;
 
   useEffect(() => {
@@ -133,6 +136,7 @@ export function LiveFleetMap({ bikes, initialSelected, tiles, sync, now, single 
     import("leaflet").then((L) => {
       if (disposed || !host.current) return;
       const map = L.map(host.current, { zoomControl: false, minZoom: 2, maxZoom: 19, scrollWheelZoom: false });
+      map.attributionControl.setPrefix('<a href="/licenses/leaflet.txt" title="Лицензия Leaflet (BSD 2-Clause)">Leaflet</a>');
       map.setView([WAREHOUSE.lat, WAREHOUSE.lng], 12);
       class CoordinateGrid extends L.GridLayer {
         override createTile(coordinate: Leaflet.Coords) {
@@ -144,11 +148,29 @@ export function LiveFleetMap({ bikes, initialSelected, tiles, sync, now, single 
         }
       }
       new CoordinateGrid({ pane: "tilePane" }).addTo(map);
-      if (tiles) {
+      const addRaster = () => {
+        if (!tiles) return;
         L.tileLayer(tiles, {
           maxZoom: 19,
-          attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-        }).on("tileerror", () => setTileError(true)).on("tileload", () => setTileError(false)).addTo(map);
+          attribution: OSM_ATTRIBUTION,
+        }).on("tileerror", () => setBasemapStatus("Часть подложки недоступна")).on("tileload", () => setBasemapStatus("")).addTo(map);
+      };
+      if (archive) {
+        setBasemapStatus("Загрузка подложки…");
+        void import("./MoscowBasemap").then(({ moscowBasemap }) => moscowBasemap(L, archive, OSM_ATTRIBUTION)).then(({ layer, bounds }) => {
+          if (disposed) return;
+          const coverage = () => setBasemapStatus(bounds.contains(map.getCenter()) ? "" : "За пределами подложки Москвы");
+          coverage();
+          map.on("moveend", coverage);
+          layer.addTo(map);
+        }).catch(() => {
+          if (disposed) return;
+          setBasemapStatus("Уличная подложка недоступна");
+          addRaster();
+        });
+      } else {
+        setBasemapStatus(tiles ? "" : "Координатная сетка");
+        addRaster();
       }
       const pins = L.layerGroup().addTo(map);
       const route = L.layerGroup().addTo(map);
@@ -160,7 +182,7 @@ export function LiveFleetMap({ bikes, initialSelected, tiles, sync, now, single 
       setEngine({ L, map, pins, route, focus });
     }).catch(() => { if (!disposed) setMapError(true); });
     return () => { disposed = true; cleanup?.(); };
-  }, [tiles]);
+  }, [archive, tiles]);
 
   useEffect(() => {
     if (!engine) return;
@@ -206,7 +228,7 @@ export function LiveFleetMap({ bikes, initialSelected, tiles, sync, now, single 
     if (engine && target) fit(engine, [position(target)]);
   }
 
-  const totalPoints = tracks?.reduce((count, segment) => count + segment.length, 0) ?? 0;
+  const totalPoints = points.length;
   return <div className="live-fleet-map" id={single ? undefined : "fleet-map"}>
     <div className="map live-map-frame" aria-label="Географическая карта">
       <div className="live-map-surface" ref={host} aria-label="Карта StarLine" />
@@ -229,10 +251,10 @@ export function LiveFleetMap({ bikes, initialSelected, tiles, sync, now, single 
           <span>{bike.position ? "Последняя известная позиция · " + stamp.format(bike.position.at) + " МСК" + (bike.position.stale ? " · устарела" : "") : "Координат пока нет"}</span>
         </div>
       </div>}
-      {(!tiles || tileError) && <span className="live-map-grid-note">{tiles ? "Часть подложки недоступна" : "Координатная сетка"}</span>}
+      {basemapStatus && <span className="live-map-grid-note" aria-live="polite">{basemapStatus}</span>}
     </div>
 
-    <div className="live-map-controls">
+    <div className="live-map-controls live-map-picker">
       {!single && <label>Велосипед <select value={selected} onChange={(e) => choose(e.target.value)}>
         <option value="">Весь парк</option>
         {bikes.map((item) => <option value={item.code} key={item.code}>{item.code}{!item.position ? " · без координат" : ""}</option>)}
@@ -243,17 +265,19 @@ export function LiveFleetMap({ bikes, initialSelected, tiles, sync, now, single 
       {group.map((code) => <button key={code} type="button" className="btn btn-light" onClick={() => choose(code)}>{code}</button>)}
       <button type="button" className="link" onClick={() => setGroup([])}>Закрыть</button>
     </div>}
-    {bike && <div className="live-map-controls">
+    {bike && <div className="live-map-controls live-map-record">
       {bike.client && <Link className="link" href={"/clients/" + bike.client.id}>{bike.client.name}</Link>}
       {bike.contract && <>
         <Link className="link" href={"/contracts/" + bike.contract.id}>{bike.contract.label}</Link>
         <Link className="link" href={"/payments?contract=" + bike.contract.id}>К оплате {rub(bike.debt)}</Link>
       </>}
-      {bike.position?.speed != null && <span>{bike.position.speed} км/ч при фиксации</span>}
-      {bike.position?.accuracy != null && <span>Радиус {bike.position.accuracy} м</span>}
       {bike.hasHistory && <button type="button" className="link" aria-expanded={routeOpen} onClick={() => setRouteOpen(!routeOpen)}>История маршрута</button>}
+      {(bike.position?.speed != null || bike.position?.accuracy != null) && <div className="live-map-measurements">
+        {bike.position?.speed != null && <span>{bike.position.speed} км/ч при фиксации</span>}
+        {bike.position?.accuracy != null && <span>Радиус {bike.position.accuracy} м</span>}
+      </div>}
     </div>}
-    {bike && routeOpen && <form className="live-map-controls" onSubmit={(event) => {
+    {bike && routeOpen && <form className="live-map-controls live-map-route" onSubmit={(event) => {
       event.preventDefault();
       const code = bike.code;
       const request = ++routeRequest.current;
@@ -275,7 +299,7 @@ export function LiveFleetMap({ bikes, initialSelected, tiles, sync, now, single 
       {routeError && <span role="alert">{routeError}</span>}
       {tracks && !totalPoints && <span role="status">За доступный интервал точек нет</span>}
       {tracks && route?.clipped && <span>Период ограничен текущей привязкой</span>}
-      {loadedPoint && <label>Точка {pointIndex + 1} из {totalPoints}
+      {loadedPoint && <label className="live-map-route-point">Точка {pointIndex + 1} из {totalPoints}
         <input aria-label="Точка маршрута" type="range" min={0} max={totalPoints - 1} value={pointIndex}
           onChange={(e) => setPointIndex(Number(e.target.value))} />
         <span>{stamp.format(loadedPoint.at * 1000)} МСК{loadedPoint.speed === null ? "" : " · " + loadedPoint.speed + " км/ч"}</span>

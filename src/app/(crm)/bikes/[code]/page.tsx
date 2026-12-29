@@ -10,7 +10,7 @@ import { distanceKm, project, projectPct, WAREHOUSE } from "@/lib/geo";
 import { ParkMap } from "@/components/ParkMap";
 import { LiveFleetMap } from "@/components/LiveFleetMap";
 import { requireSession } from "@/lib/auth";
-import { crmTilePath, fleetMapBike, fleetSyncLabel } from "@/lib/fleet-map-data";
+import { crmArchivePath, crmTilePath, fleetMapBike, fleetSyncLabel } from "@/lib/fleet-map-data";
 import { starlineHealth } from "@/lib/starline-sync";
 import { GPS_PROVIDER } from "@/lib/gps";
 import { rentalNumber } from "@/lib/rental-label";
@@ -112,7 +112,7 @@ export default async function BikePage({ params }: Params) {
       <div className="row-wrap">
         <section aria-label="Где велосипед" className="card map-card" style={{ flex: "3 1 520px", minWidth: 0 }}>
           {sync ? <>
-            <LiveFleetMap bikes={[fleetMapBike(bike, sync, now)]} initialSelected={bike.code} tiles={crmTilePath()} sync={fleetSyncLabel(sync)} now={+now} single />
+            <LiveFleetMap bikes={[fleetMapBike(bike, sync, now)]} initialSelected={bike.code} archive={crmArchivePath()} tiles={crmTilePath()} sync={fleetSyncLabel(sync)} now={+now} single />
             <Link href={"/?bike=" + encodeURIComponent(bike.code) + "#fleet-map"} className="link" style={{ display: "inline-block", margin: "4px 10px 8px" }}>
               Открыть на карте парка →
             </Link>

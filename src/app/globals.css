@@ -281,6 +281,21 @@ a.list-row:hover { background: #fafbf9; margin: 0 -10px; padding-left: 10px; pad
 .live-map-controls label { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .live-map-controls select, .live-map-controls input:not([type="range"]) { max-width: 100%; padding: 5px 7px; color: var(--text); background: white; border: 1px solid var(--border); border-radius: 8px; font: inherit; }
 .live-map-controls button.link { background: none; border: none; cursor: pointer; font: inherit; padding: 0; }
+.live-map-picker { justify-content: space-between; }
+.live-map-record { gap: 6px 14px; }
+.live-map-measurements { display: flex; flex-wrap: wrap; gap: 6px 14px; flex-basis: 100%; }
+.live-map-route { border-top: 1px solid var(--border); margin: 8px 10px 0; padding: 8px 0 2px; }
+.live-map-controls .live-map-route-point { display: grid; grid-template-columns: auto minmax(100px, 1fr) auto; gap: 8px; width: 100%; }
+.live-map-route-point input { width: 100%; min-width: 0; height: 28px; margin: 0; accent-color: var(--green-700); }
+@media (max-width: 540px) {
+  .live-map-picker { flex-direction: column; align-items: flex-start; }
+  .live-map-picker label { display: grid; grid-template-columns: auto minmax(0, 1fr); width: 100%; }
+  .live-map-controls select, .live-map-route input:not([type="range"]) { min-height: 36px; }
+  .live-map-route > label:not(.live-map-route-point) { display: grid; grid-template-columns: 90px minmax(0, 1fr); width: 100%; }
+  .live-map-controls .live-map-route-point { grid-template-columns: auto minmax(0, 1fr); }
+  .live-map-route-point span { grid-column: 1 / -1; }
+  .live-map-route-point input { height: 36px; }
+}
 
 /* ── Выпадающие панели ──────────────────────────────── */
 .popover {

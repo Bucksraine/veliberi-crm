@@ -13,18 +13,18 @@ import { getBotSettings } from "@/lib/bot/reminders";
 import { ParkMap, type MapPin } from "@/components/ParkMap";
 import { LiveFleetMap } from "@/components/LiveFleetMap";
 import { requireSession } from "@/lib/auth";
-import { crmTilePath, fleetMapData } from "@/lib/fleet-map-data";
+import { crmArchivePath, crmTilePath, fleetMapData } from "@/lib/fleet-map-data";
 import { GlobalSearch } from "@/components/GlobalSearch";
 import { Notifications } from "@/components/Notifications";
 
 export const metadata: Metadata = { title: "Обзор" };
 
-function Kpi({ label, value, delta, tone }: { label: string; value: string; delta: string; tone: "good" | "bad" | "neutral" }) {
+function Kpi({ label, value, delta, tone }: { label: string; value: string; delta?: string; tone: "good" | "bad" | "neutral" }) {
   return (
     <div className="kpi">
       <div className="top">
         <span className="label">{label}</span>
-        <span className={`delta ${tone}`} title="Изменение за 7 дней">{delta}</span>
+        {delta && <span className={`delta ${tone}`} title="Изменение за 7 дней">{delta}</span>}
       </div>
       <span className="value">{value}</span>
     </div>
@@ -103,14 +103,14 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
 
       <div className="kpis">
         <Kpi label="В аренде" value={String(k.rented.value)} delta={signed(k.rented.delta)} tone={k.rented.delta >= 0 ? "good" : "bad"} />
-        <Kpi label="На складе" value={String(k.stock.value)} delta={signed(k.stock.delta)} tone="neutral" />
+        <Kpi label="На складе" value={String(k.stock.value)} tone="neutral" />
         <Kpi label="Должники" value={String(k.debtors.value)} delta={signed(k.debtors.delta)} tone={k.debtors.delta <= 0 ? "good" : "bad"} />
         <Kpi label="Оплаты за неделю" value={rub(k.payments.value)} delta={signed(k.payments.delta, "%")} tone={payDeltaTone} />
       </div>
 
       <div className="row-wrap">
         <section aria-label="Карта парка" className="card map-card" style={{ flex: "3 1 520px", minWidth: 0 }}>
-          {fleet ? <LiveFleetMap bikes={fleet.bikes} initialSelected={typeof selectedBike === "string" ? selectedBike : undefined} tiles={crmTilePath()} sync={fleet.sync} now={+now} />
+          {fleet ? <LiveFleetMap bikes={fleet.bikes} initialSelected={typeof selectedBike === "string" ? selectedBike : undefined} archive={crmArchivePath()} tiles={crmTilePath()} sync={fleet.sync} now={+now} />
             : <ParkMap
             pins={pins}
             warehouse={{ left: wh.left, top: wh.top, label: `Склад Велибери · ${k.stock.value}` }}
@@ -131,7 +131,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
           </div>
           {!k.debts.length && <div className="empty">Долгов нет — все оплатили вовремя 🎉</div>}
           {k.debts.slice(0, 6).map((d) => (
-            <Link key={d.contractId} href={`/bikes/${d.bikeCode}`} className="list-row">
+            <Link key={d.contractId} href={`/contracts/${d.contractId}`} className="list-row">
               <div className="avatar">{initials(d.clientName)}</div>
               <div className="grow">
                 <b>{d.clientName}</b>

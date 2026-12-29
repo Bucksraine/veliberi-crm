@@ -6,8 +6,10 @@ import { after, before, test } from "node:test";
 import { db } from "../src/lib/db";
 import { importRental, issueBike, recordPayment, returnBike } from "../src/lib/billing";
 import { addDays, startOfDay } from "../src/lib/dates";
+import { addManualPenalty } from "../src/lib/penalties";
+import { rentalStatus } from "../src/lib/bot/rental-status";
 import { clusterProjected } from "../src/lib/fleet-map";
-import { crmTilePath, fleetMapBike } from "../src/lib/fleet-map-data";
+import { crmArchivePath, crmTilePath, fleetMapBike } from "../src/lib/fleet-map-data";
 import { normalizeStarlineTracks, StarlineAdapter, StarlineError, type StarlineTracks } from "../src/lib/starline-api";
 import { applyStarlineChoices } from "../src/lib/starline-fleet";
 import { starlineRoute } from "../src/lib/starline-routes";
@@ -137,13 +139,19 @@ test("карта обновляет долг после частичной оп�
     where: { id: bike.id },
     include: { starlineDevice: true, contracts: { where: { status: "ACTIVE" }, include: { client: true, rentalImport: true, charges: true } } },
   }), await starlineHealth(), now);
+  await addManualPenalty({ contractId: result.contractId, code: "NO_NOTICE", occurredAt: now,
+    basis: "Синтетическая сверка карты и Telegram", requestId: "stage054-map-penalty" }, actor, now);
   const active = await read();
   assert.equal(active.kind, "debt");
   assert.equal(active.contract?.id, result.contractId);
-  assert.equal(active.debt, 800);
-  const charge = await db.charge.findFirstOrThrow({ where: { contractId: result.contractId } });
+  assert.equal(active.debt, 1300);
+  const [telegram] = await rentalStatus(result.clientId, now);
+  assert.equal(telegram.payable.total, active.debt);
+  assert.equal(telegram.payable.penalties, 500);
+  const charge = await db.charge.findFirstOrThrow({ where: { contractId: result.contractId, kind: "OPENING_BALANCE" } });
   await recordPayment(charge.id, 300, "CASH", actor.name, now);
-  assert.equal((await read()).debt, 500);
+  assert.equal((await read()).debt, 1000);
+  assert.equal((await rentalStatus(result.clientId, now))[0].payable.total, 1000);
   await returnBike(bike.id, now, { id: actor.uid, name: actor.name, contractId: result.contractId });
   const returned = await read();
   assert.equal(returned.label, "На складе");
@@ -151,6 +159,9 @@ test("карта обновляет долг после частичной оп�
   assert.equal(returned.contract, undefined);
   assert.deepEqual(returned.position, active.position);
   assert.equal((await db.charge.findUniqueOrThrow({ where: { id: charge.id } })).paid, 300);
+  const [closedTelegram] = await rentalStatus(result.clientId, now);
+  assert.equal(closedTelegram.closed, true);
+  assert.equal(closedTelegram.payable.total, 1000);
 });
 
 test("группировка на границе ячеек и полный состав для 68 и 150; тайлы только origin CRM", () => {
@@ -168,4 +179,11 @@ test("группировка на границе ячеек и полный со
   process.env.CRM_MAP_TILE_PATH = "/map-tiles/{z}/{x}/{y}.png";
   assert.equal(crmTilePath(), process.env.CRM_MAP_TILE_PATH);
   process.env.CRM_MAP_TILE_PATH = "";
+  for (const unsafe of ["//tiles.example/moscow.pmtiles", "/map-data/../moscow.pmtiles", "/map-data/moscow.pmtiles?test=1"]) {
+    process.env.CRM_MAP_PMTILES_PATH = unsafe;
+    assert.equal(crmArchivePath(), null);
+  }
+  process.env.CRM_MAP_PMTILES_PATH = "/map-data/moscow-20261217.pmtiles";
+  assert.equal(crmArchivePath(), process.env.CRM_MAP_PMTILES_PATH);
+  process.env.CRM_MAP_PMTILES_PATH = "";
 });

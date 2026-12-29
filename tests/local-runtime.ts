@@ -33,6 +33,7 @@ export function isolatedEnvironment(file: string): NodeJS.ProcessEnv {
     STARLINE_MODE: "off",
     STARLINE_POLL_APPROVED: "0",
     CRM_MAP_TILE_PATH: "",
+    CRM_MAP_PMTILES_PATH: "",
     STARLINE_USER_TOKEN: "",
     STARLINE_APP_ID: "",
     STARLINE_APP_SECRET: "",
