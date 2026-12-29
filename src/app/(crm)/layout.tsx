@@ -11,7 +11,8 @@ export default async function CrmLayout({ children }: { children: React.ReactNod
   await ensureChargesThrottled();
   return (
     <div className="app">
-      <Sidebar userName={session.name || "Администратор"} />
+      <Sidebar userName={session.name || "Администратор"} reducedRelease={process.env.CRM_REDUCED_RELEASE === "1"} />
+      {process.env.CRM_EPHEMERAL_PREVIEW === "1" && <div role="note" className="preview-warning">Тестовый контур. Данные могут быть потеряны при перезапуске. Используйте только вымышленные ФИО и паспортные данные.</div>}
       {children}
     </div>
   );

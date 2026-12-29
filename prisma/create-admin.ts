@@ -8,6 +8,7 @@ import { initialTariffs } from "./tariffs";
 async function main() {
   if (isDemo()) throw new Error("Для демонстрации используйте npm run db:seed:demo");
   assertCrmDatabase(databaseFile());
+  if (process.argv.includes("--if-empty") && await db.user.count()) return;
   const login = process.env.ADMIN_LOGIN?.trim().toLowerCase() ?? "";
   const name = process.env.ADMIN_NAME?.trim() || "Администратор";
   const password = process.env.ADMIN_PASSWORD ?? "";

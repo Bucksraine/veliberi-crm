@@ -104,7 +104,7 @@ export default async function BikePage({ params }: Params) {
           code={bike.code}
           status={bike.status}
           contractId={contract?.id}
-          canRemind={!!contract && contract.charges.some((c) => dayDiff(now, c.dueAt) <= 1)}
+          canRemind={process.env.CRM_REDUCED_RELEASE !== "1" && !!contract && contract.charges.some((c) => dayDiff(now, c.dueAt) <= 1)}
           debtText={debt > 0 ? rub(debt) : undefined}
         />
       </div>

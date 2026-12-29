@@ -108,7 +108,7 @@ export default async function ClientPage({ params }: Params) {
             {client.note && <div className="f" style={{ gridColumn: "1 / -1" }}><span>Заметка</span><b style={{ fontWeight: 500 }}>{client.note}</b></div>}
           </section>
 
-          <section className="card pad" aria-label="Telegram-бот" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          {process.env.CRM_REDUCED_RELEASE !== "1" && <section className="card pad" aria-label="Telegram-бот" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
               <h2 className="h2">Telegram-бот</h2>
               <span className={`status ${telegramStatus === "подключён" ? "ok" : "soon"}`}>
@@ -128,7 +128,7 @@ export default async function ClientPage({ params }: Params) {
                 </li>)}
               </ul>
             </details>}
-          </section>
+          </section>}
         </div>
 
         <div style={{ flex: "3 1 460px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16 }}>

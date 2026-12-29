@@ -1,28 +1,38 @@
-# Новый одиночный сервис CRM на постоянном диске.
-# Согласуйте регион размещения и политику резервного копирования до применения.
+# Временная бесплатная приёмка с синтетическими данными. Файлы эфемерны.
 services:
   - type: web
-    name: velibery-crm-production
+    name: velibery-crm-preview
     runtime: node
     region: frankfurt
-    plan: starter
+    plan: free
     autoDeployTrigger: "off"
-    disk:
-      name: velibery-crm-sqlite
-      mountPath: /var/data
-      sizeGB: 5
-    buildCommand: npm ci --include=dev && npm run build
-    # Render монтирует диск при старте. Здесь выполняются только зарегистрированные миграции.
-    startCommand: npm run db:migrate && npm run start:prod
+    buildCommand: npm ci --include=dev && bash scripts/prepare-release-map.sh && npm run build
+    startCommand: npm run db:migrate && npm run db:create-admin -- --if-empty && npm run start:prod
     healthCheckPath: /api/health
     envVars:
       - key: NODE_VERSION
         value: "22.24.0"
       - key: VELIBERI_MODE
         value: crm
+      - key: CRM_REDUCED_RELEASE
+        value: "1"
+      - key: CRM_EPHEMERAL_PREVIEW
+        value: "1"
+      - key: CRM_MAP_PMTILES_PATH
+        value: /map-data/moscow-release.pmtiles
+      - key: TELEGRAM_MODE
+        value: "off"
+      - key: STARLINE_POLL_APPROVED
+        value: "0"
+      - key: STARLINE_MODE
+        value: "off"
       - key: VELIBERI_BIND_HOST
         value: 0.0.0.0
       - key: DATABASE_URL
-        value: file:/var/data/velibery.db
+        value: file:/tmp/velibery-preview.db
       - key: SESSION_SECRET
         generateValue: true
+      - key: ADMIN_LOGIN
+        value: operator
+      - key: ADMIN_PASSWORD
+        sync: false

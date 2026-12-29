@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { debtors } from "@/lib/billing";
 import { addDays, fmtDayMonthLong, fmtDayMonth, fmtTime, startOfDay } from "@/lib/dates";
@@ -38,6 +39,7 @@ const STATUS: Record<string, { text: string; tone: string }> = {
 };
 
 export default async function BotPage() {
+  if (process.env.CRM_REDUCED_RELEASE === "1") notFound();
   const now = new Date();
   const [stats, settings, debts, log, company, sbp, approvedSbp, health] = await Promise.all([
     botStats(now),

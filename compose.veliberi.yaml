@@ -1,0 +1,20 @@
+name: veliberi-crm
+services:
+  crm:
+    build: .
+    restart: unless-stopped
+    env_file: .env.veliberi-vps
+    environment:
+      VELIBERI_MODE: crm
+      VELIBERI_BIND_HOST: 0.0.0.0
+      DATABASE_URL: file:/var/data/veliberi.db
+      CRM_MAP_PMTILES_PATH: /map-data/moscow-release.pmtiles
+      CRM_REDUCED_RELEASE: "1"
+      TELEGRAM_MODE: "off"
+      STARLINE_POLL_APPROVED: "0"
+    ports:
+      - "127.0.0.1:38143:3000"
+    volumes:
+      - veliberi_data:/var/data
+volumes:
+  veliberi_data:

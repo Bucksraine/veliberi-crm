@@ -1,0 +1,11 @@
+node_modules
+.git
+.next
+.stage03-local
+.stage01-cache
+.stage02-local
+.env*
+**/*.db
+**/*.db-*
+test-results
+playwright-report

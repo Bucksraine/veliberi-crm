@@ -4,6 +4,7 @@ next-env.d.ts
 *.tsbuildinfo
 .env
 .env.local
+.env.veliberi-vps
 *.db
 *.db-*
 .stage01-cache/

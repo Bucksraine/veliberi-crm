@@ -139,13 +139,13 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
               </div>
               <div className="end">
                 <span className="sum-red">{rub(d.sum)}</span>
-                {!d.linked ? (
+                {process.env.CRM_REDUCED_RELEASE !== "1" && (!d.linked ? (
                   <span className="tiny-amber">бот не подключён</span>
                 ) : remindedToday.has(d.oldestChargeId) ? (
                   <span className="tiny-green">бот напомнил</span>
                 ) : (
                   <span className="tiny-green">напомнит в {settings.sendHour}:00</span>
-                )}
+                ))}
               </div>
             </Link>
           ))}

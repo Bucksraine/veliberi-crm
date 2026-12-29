@@ -15,6 +15,7 @@ export function isolatedEnvironment(file: string): NodeJS.ProcessEnv {
     ...process.env,
     NODE_ENV: "production",
     VELIBERI_MODE: "crm",
+    CRM_REDUCED_RELEASE: "0",
     VELIBERI_BIND_HOST: "127.0.0.1",
     DATABASE_URL: `file:${file.replaceAll("\\", "/")}`,
     SESSION_SECRET: randomBytes(32).toString("base64url"),

@@ -13,7 +13,7 @@ export type TelegramPolicy =
 export type ActiveTelegramPolicy = Exclude<TelegramPolicy, { mode: "off" }>;
 
 export function telegramPolicy(): TelegramPolicy {
-  if (isDemo()) return { mode: "off" };
+  if (isDemo() || process.env.CRM_REDUCED_RELEASE === "1") return { mode: "off" };
   const mode = process.env.TELEGRAM_MODE ?? "off";
   if (mode === "test") {
     const chat = privateChatId(process.env.TELEGRAM_TEST_CHAT_ID);

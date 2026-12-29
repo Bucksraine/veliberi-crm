@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory)]
-    [ValidateSet('SaveAccount', 'SaveApplication', 'AppOnly', 'Run', 'FollowUp', 'HistorySample', 'WithSms', 'Adapter')]
+    [ValidateSet('SaveAccount', 'SaveApplication', 'AppOnly', 'Run', 'FollowUp', 'HistorySample', 'WithSms', 'Adapter', 'Inventory')]
     [string]$Mode
 )
 
@@ -66,9 +66,9 @@ try {
     $start.Arguments = 'scripts/starline-discovery.mjs' + $(if ($Mode -eq 'AppOnly') { ' --app-only' }
         elseif ($Mode -eq 'FollowUp') { ' --follow-up' }
         elseif ($Mode -eq 'HistorySample') { ' --history-sample' } else { '' })
-    if ($Mode -eq 'Adapter') {
+    if ($Mode -eq 'Adapter' -or $Mode -eq 'Inventory') {
         if (!$env:DATABASE_URL -or !$env:DATABASE_URL.StartsWith('file:')) { throw 'Set DATABASE_URL explicitly for shared StarLine budget' }
-        $start.Arguments = '--import tsx scripts/starline-adapter-check.ts'
+        $start.Arguments = if ($Mode -eq 'Inventory') { '--import tsx scripts/starline-inventory-refresh.ts' } else { '--import tsx scripts/starline-adapter-check.ts' }
         $start.EnvironmentVariables['STARLINE_MODE'] = 'read'
         $start.EnvironmentVariables['VELIBERI_MODE'] = 'crm'
     }

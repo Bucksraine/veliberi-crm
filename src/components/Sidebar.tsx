@@ -15,7 +15,7 @@ const NAV = [
   { href: "/bot", label: "Telegram-бот", icon: Send, match: (p: string) => p.startsWith("/bot") },
 ];
 
-export function Sidebar({ userName }: { userName: string }) {
+export function Sidebar({ userName, reducedRelease = false }: { userName: string; reducedRelease?: boolean }) {
   const path = usePathname();
   return (
     <nav aria-label="Разделы" className="sidebar">
@@ -23,7 +23,7 @@ export function Sidebar({ userName }: { userName: string }) {
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/brand/logo.svg" alt="Велибери" />
       </Link>
-      {NAV.map(({ href, label, icon: Icon, match }) => (
+      {NAV.filter(({ href }) => !reducedRelease || href !== "/bot").map(({ href, label, icon: Icon, match }) => (
         <Link key={href} href={href} className="nav-item" aria-current={match(path) ? "page" : undefined}>
           <Icon size={18} strokeWidth={2} aria-hidden />
           {label}
